@@ -1,0 +1,12 @@
+"""
+Collects all versioned routers. main.py mounts this under /api/v1.
+New feature later? Add its router file and one include_router line here.
+"""
+
+from fastapi import APIRouter
+
+from app.api.routes import accounts, categories
+
+api_router = APIRouter()
+api_router.include_router(categories.router)
+api_router.include_router(accounts.router)

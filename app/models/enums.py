@@ -1,0 +1,25 @@
+"""
+Enumerations shared by models (database) and schemas (JSON).
+
+`StrEnum` members ARE strings: CategoryType.EXPENSE == "EXPENSE" is True,
+so they serialize to JSON as plain text, matching the Android app's values.
+
+Android analogy: `enum class TransactionType { INCOME, EXPENSE }`.
+"""
+
+from enum import StrEnum
+
+
+class CategoryType(StrEnum):
+    """Whether a category groups money coming in or going out."""
+
+    INCOME = "INCOME"
+    EXPENSE = "EXPENSE"
+
+
+class AccountType(StrEnum):
+    """Where the money is kept."""
+
+    CASH = "CASH"
+    BANK = "BANK"
+    WALLET = "WALLET"

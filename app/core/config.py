@@ -1,0 +1,46 @@
+"""
+Application settings, loaded from environment variables or the `.env` file.
+
+Android analogy: BuildConfig / local.properties. Values that change per
+environment (dev, test, production) live here, never hard-coded in the code.
+"""
+
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# app/core/config.py -> go up 3 levels to reach the project root.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+class Settings(BaseSettings):
+    """Each attribute is read from the env variable with the same (upper-case) name."""
+
+    app_name: str = "SpendWise API"
+
+    # Log every SQL statement. Turn on while learning to SEE what the ORM sends.
+    sql_echo: bool = False
+
+    # Required (no default): the app refuses to start without it.
+    database_url: str
+
+    # Only needed by the test suite.
+    test_database_url: str | None = None
+
+    # Connection pool size. pool_size + max_overflow must be AT LEAST FastAPI's
+    # worker-thread count (40), otherwise a burst of requests can deadlock
+    # (see app/core/database.py). PostgreSQL allows 100 connections by default.
+    db_pool_size: int = 20
+    db_max_overflow: int = 20
+
+    # All business endpoints live under this prefix, e.g. /api/v1/categories.
+    api_v1_prefix: str = "/api/v1"
+
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
+    )
+
+
+# One shared instance: `from app.core.config import settings`
+settings = Settings()

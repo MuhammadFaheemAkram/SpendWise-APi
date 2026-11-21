@@ -1,0 +1,24 @@
+# ---------------------------------------------------------------------------
+# Pinned dependencies. Install with:  pip install -r requirements.txt
+# ---------------------------------------------------------------------------
+
+# Web framework (+ uvicorn server, httpx, and the `fastapi` CLI).
+fastapi[standard]==0.163.1
+uvicorn==0.54.0
+
+# ORM (synchronous Session for this project; async is planned for a later project).
+SQLAlchemy==2.1.9
+
+# PostgreSQL driver (version 3).
+psycopg[binary]==3.3.9
+
+# Database migrations.
+alembic==1.20.1
+
+# Validation / settings.
+pydantic==2.14.3
+pydantic-settings==2.16.3
+
+# Testing. FastAPI's TestClient is built on httpx.
+pytest==9.2.0
+httpx==0.28.1

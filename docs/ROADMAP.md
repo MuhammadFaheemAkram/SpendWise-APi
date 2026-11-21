@@ -1,0 +1,43 @@
+# SpendWise API Roadmap
+
+Backend for the SpendWise Android app (`~/AndroidStudioProjects/SpendWise`), built phase by phase.
+Each phase ends with: passing tests, a `docs/PHASE_N_SUMMARY.md`, updated README / LEARNING_NOTES, a review, then a commit.
+
+## Why SpendWise
+
+Chosen over DevJourney, Momentum and Evently because it has the cleanest data model (5 tables) while teaching the most widely used backend skills: authentication and per-user data, aggregation/report queries, exact money handling, server-side filtering, and background jobs. It also fixes real gaps in the Android app (Double money, a stored `spentAmount`, recurring items that never create transactions, an unused budget start day, no category/transaction type check).
+
+Suggested order afterwards: Evently (transactions, concurrency, roles) → Momentum (time zones, recurrence, streaks) → DevJourney (shared content vs user state) → ConnectHub.
+
+## Technical Decisions
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Concurrency model | **Sync** FastAPI (`def` endpoints) + SQLAlchemy 2 `Session` + psycopg 3, connection pool sized to the 40 worker threads | Simpler while learning new backend concepts; FastAPI still serves requests in parallel on a thread pool. Async (`AsyncSession`) is planned for a later project |
+| IDs | UUID | Not guessable; the offline-first app already creates UUIDs on the device |
+| Money | `NUMERIC(12,2)` ↔ `Decimal`, JSON **string** | Exact arithmetic; no float rounding |
+| Enums | Native PostgreSQL ENUM types | Database rejects invalid values too |
+| JSON keys | camelCase | Matches the Android DTOs |
+| Migrations | Alembic | Versioned schema changes |
+| Tests | pytest + FastAPI `TestClient` | Separate test database, emptied after each test |
+
+## Phases
+
+| # | Phase | Main new concepts | Status |
+| --- | --- | --- | --- |
+| 1 | Foundation + categories and accounts | UUID keys, Decimal money, PostgreSQL enums, reusable `Annotated` types, connection-pool sizing | ✅ Done |
+| 2 | Users and authentication | Password hashing, JWT, `current_user` dependency, per-user scoping, 401/403/404, migration adding `user_id` to existing rows | Next |
+| 3 | Transactions | Cross-entity rules (category type must match), ownership checks, server-side filters/search/sort + pagination, indexes, `ON DELETE RESTRICT` → 409 "in use" | |
+| 4 | Budgets and account balances | Derived vs stored values, `SUM` + `LEFT JOIN`, composite unique (user, category, month) | |
+| 5 | Dashboard and reports | `GROUP BY`, month bucketing in the user's time zone, one query instead of N | |
+| 6 | Recurring transactions | Background scheduler, idempotent generation, date edge cases, fake clock in tests | |
+| 7 | Production basics | Per-user settings, CSV streaming export, consistent errors, logging, Docker Compose | |
+| 8 | Android integration | Retrofit + login, token storage and refresh, Decimal money in the app, Room's new role | |
+
+### Adjustments made during Phase 1
+
+**Sync instead of async.** Phase 1 was first built fully async, then switched to sync at the developer's request to keep the focus on backend concepts. Async will be used in a later project. A load test after the switch exposed the default-pool deadlock (see PHASE_1_SUMMARY.md), which is now fixed.
+
+**"In use" delete rule moved.**
+
+The plan listed "refuse to delete a category/account that is in use (409)" under Phase 1. There is nothing that can use them until transactions exist, so that rule moves to **Phase 3**, where it can be tested for real. Phase 1 covers 409 for duplicate names instead.
