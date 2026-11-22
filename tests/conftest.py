@@ -26,6 +26,11 @@ from app.models import Base
 if settings.test_database_url is None:
     raise RuntimeError("Set TEST_DATABASE_URL in .env before running the tests.")
 
+# Phase 6: `with TestClient(app)` runs the app's lifespan, which would start
+# the background scheduler, connected to the REAL database (SessionLocal).
+# Tests call the generator directly instead, with a fake clock.
+settings.recurring_scheduler_enabled = False
+
 # Same engine settings as the app (UTC time zone, pool size).
 test_engine = create_db_engine(settings.test_database_url)
 TestSessionLocal = sessionmaker(bind=test_engine, autoflush=False, expire_on_commit=False)
@@ -47,7 +52,7 @@ def clean_tables():
     """After EVERY test: remove all rows. CASCADE also empties tables that point to users."""
     yield
     with test_engine.begin() as connection:
-        connection.execute(text("TRUNCATE users, categories, accounts, transactions, budgets CASCADE"))
+        connection.execute(text("TRUNCATE users, categories, accounts, transactions, budgets, recurring_transactions CASCADE"))
 
 
 def override_get_db():

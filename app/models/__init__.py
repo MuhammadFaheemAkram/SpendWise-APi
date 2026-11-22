@@ -9,7 +9,8 @@ from app.models.account import Account
 from app.models.base import Base
 from app.models.budget import Budget
 from app.models.category import Category
-from app.models.enums import AccountType, CategoryType, TransactionSort, TransactionType
+from app.models.enums import AccountType, CategoryType, RecurrenceFrequency, TransactionSort, TransactionType
+from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
 
@@ -20,6 +21,8 @@ __all__ = [
     "Budget",
     "Category",
     "CategoryType",
+    "RecurrenceFrequency",
+    "RecurringTransaction",
     "Transaction",
     "TransactionSort",
     "TransactionType",

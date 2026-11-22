@@ -12,9 +12,10 @@ It is a learning project, built phase by phase:
 | [docs/PHASE_3_SUMMARY.md](docs/PHASE_3_SUMMARY.md) | Transactions, filters/search/sort/pagination, foreign key delete rules, UTC times |
 | [docs/PHASE_4_SUMMARY.md](docs/PHASE_4_SUMMARY.md) | Budgets and live account balances: derived values, SUM + LEFT JOIN + GROUP BY |
 | [docs/PHASE_5_SUMMARY.md](docs/PHASE_5_SUMMARY.md) | Dashboard, monthly report, trend: GROUP BY, months in the user's time zone |
+| [docs/PHASE_6_SUMMARY.md](docs/PHASE_6_SUMMARY.md) | Recurring transactions: background job, idempotency, SKIP LOCKED, date edge cases, fake clock |
 | [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md) | All concepts so far (sync vs async, pool sizing, money, UUIDs, enums, ...) |
 
-**Current state: Phase 5.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. A dashboard, a monthly report and an income-vs-expense trend are aggregated in SQL, with months in each user's own time zone. Everything belongs to a user, and each user only sees their own data.
+**Current state: Phase 6.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. A dashboard, a monthly report and an income-vs-expense trend are aggregated in SQL, with months in each user's own time zone. Recurring rules (rent, subscriptions) create real transactions on schedule through a background job. Everything belongs to a user, and each user only sees their own data.
 
 ---
 
@@ -37,14 +38,15 @@ This project is **synchronous** on purpose (simpler while learning). Sync endpoi
 spendwise-api/
 ├── app/
 │   ├── main.py                 ← FastAPI app (start here)
-│   ├── core/                   ← config, database (pool sizing), errors, security (hashing + JWT), months + time zones
+│   ├── core/                   ← config, database, errors, security, months + time zones, clock, recurrence dates, scheduler
 │   ├── models/                 ← tables: base (UUID + timestamps), enums, user, category, account, transaction, budget
 │   ├── schemas/                ← JSON shapes + reusable types (Name, Money, CurrencyCode, MonthKey ...)
 │   ├── repositories/           ← SQL queries
 │   ├── services/               ← business rules, commit
 │   └── api/                    ← deps (DI) + routes
 ├── alembic/                    ← migrations
-├── scripts/seed_demo_user.py   ← demo user + categories, accounts, 5 transactions, 4 budgets
+├── scripts/seed_demo_user.py   ← demo user + categories, accounts, 5 transactions, 4 budgets, 2 recurring rules
+├── scripts/run_recurring.py    ← create due recurring transactions once (the "cron job" way)
 ├── tests/                      ← tests
 └── docs/                       ← roadmap, phase summaries, learning notes
 ```
@@ -94,12 +96,13 @@ source .venv/bin/activate
 | Undo last migration | `alembic downgrade -1` |
 | Models and DB in sync? | `alembic check` |
 | Demo user + starter data (safe to repeat) | `python -m scripts.seed_demo_user` |
+| Create due recurring transactions now | `python -m scripts.run_recurring` (the API also does it every hour; turn that off with `RECURRING_SCHEDULER_ENABLED=false`) |
 
 Postgres.app may not start automatically after a reboot. If `/health` reports `"database": "unavailable"`, open Postgres.app.
 
 Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-explorer-api on 8000.
 
-## API (Phase 5)
+## API (Phase 6)
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -123,6 +126,9 @@ Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-ex
 | GET | `/api/v1/dashboard?month=&currency=` | Month totals, budget totals, spending per category, 5 latest transactions (default: this month) |
 | GET | `/api/v1/reports/monthly?month=&currency=` | Totals, spending per category with percentages, top category, largest transaction |
 | GET | `/api/v1/reports/trend?months=6&endMonth=&currency=` | Income / expenses / net per month, oldest first, empty months as zeros |
+| GET · POST | `/api/v1/recurring-transactions` | WEEKLY / MONTHLY / YEARLY rules; a past `startDate` (≤ 1 year) creates missed occurrences at once |
+| POST | `/api/v1/recurring-transactions/run` | Create your due transactions now ("sync now"); safe to repeat |
+| GET · PATCH · DELETE | `/api/v1/recurring-transactions/{id}` | Pausing/resuming skips missed dates · DELETE keeps generated transactions |
 
 Everything except `/health`, `register` and `login` needs `Authorization: Bearer <access_token>` (401 without it). You only ever see your own data; another user's item answers 404.
 
@@ -144,7 +150,7 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
   -d '{"name": "Savings", "type": "BANK", "openingBalance": "1500.50", "currency": "usd"}'
 ```
 
-## Suggested reading order (Phase 5)
+## Suggested reading order (Phase 6)
 
 1. `app/core/database.py`: engine, session, and the connection-pool sizing lesson
 2. `app/models/base.py`, `enums.py`, `category.py`, `account.py`
@@ -162,4 +168,6 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
 14. `tests/test_budgets.py`
 15. Phase 5: `app/core/months.py` (time zones) → `app/repositories/report_repository.py` (every query has its SQL in the docstring) → `app/services/report_service.py` (`trend` fills the gaps)
 16. `tests/test_time_zones.py` → `tests/test_reports.py`
-17. `docs/PHASE_2_SUMMARY.md` … `docs/PHASE_5_SUMMARY.md` and `docs/LEARNING_NOTES.md`
+17. Phase 6: `app/core/recurrence.py` (anchor rule) → `app/models/recurring_transaction.py` → `app/repositories/recurring_repository.py` (SKIP LOCKED, ON CONFLICT) → `app/services/recurring_generator.py` → `app/core/scheduler.py` → `app/main.py` (lifespan) → `app/core/clock.py`
+18. `tests/test_recurrence_dates.py` → `tests/test_recurring.py` (fake clock, idempotency, locking)
+19. `docs/PHASE_2_SUMMARY.md` … `docs/PHASE_6_SUMMARY.md` and `docs/LEARNING_NOTES.md`

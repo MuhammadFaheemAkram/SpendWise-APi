@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     # Only used by scripts/seed_demo_user.py.
     demo_user_password: str | None = None
 
+    # Phase 6: the background job that creates recurring transactions.
+    # Tests switch it off (they call the generator directly, with a fake clock).
+    recurring_scheduler_enabled: bool = True
+    recurring_interval_seconds: int = Field(default=3600, ge=10)
+
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",

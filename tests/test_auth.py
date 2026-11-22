@@ -129,6 +129,8 @@ def test_protected_endpoints_need_a_token(client):
     assert client.get("/api/v1/dashboard").status_code == 401
     assert client.get("/api/v1/reports/monthly").status_code == 401
     assert client.get("/api/v1/reports/trend").status_code == 401
+    assert client.get("/api/v1/recurring-transactions").status_code == 401
+    assert client.post("/api/v1/recurring-transactions/run").status_code == 401
 
 
 def test_garbage_and_tampered_tokens_are_401(client):

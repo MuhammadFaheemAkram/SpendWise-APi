@@ -7,7 +7,8 @@ Rules that need the DATABASE (Pydantic can't check them):
   3. The transaction's type must match its category's type:
      an EXPENSE can't be filed under "Salary" (INCOME).
      (The Android app never checked this.)
-Breaking one of them answers 422 with a readable message.
+Breaking one of them answers 422 with a readable message. The checks live
+in app/services/rules.py, shared with recurring transactions (Phase 6).
 
 Why check ownership of categoryId / accountId? Without it, a user could
 send ANOTHER user's category id and attach their transaction to it - an
@@ -20,10 +21,11 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import BusinessRuleError, NotFoundError
-from app.models import Account, Category, Transaction, TransactionType, User
-from app.repositories import AccountRepository, CategoryRepository, TransactionRepository
+from app.core.exceptions import NotFoundError
+from app.models import Transaction, User
+from app.repositories import TransactionRepository
 from app.schemas import TransactionCreate, TransactionFilters, TransactionListResponse, TransactionUpdate
+from app.services.rules import ensure_type_matches_category, get_own_account, get_own_category
 
 
 class TransactionService:
@@ -31,8 +33,6 @@ class TransactionService:
         self.db = db
         self.user = user
         self.transaction_repository = TransactionRepository(db)
-        self.category_repository = CategoryRepository(db)
-        self.account_repository = AccountRepository(db)
 
     # ------------------------------------------------------------------ READ
 
@@ -50,9 +50,9 @@ class TransactionService:
     # ----------------------------------------------------------------- WRITE
 
     def create_transaction(self, data: TransactionCreate) -> Transaction:
-        category = self._get_own_category(data.category_id)
-        account = self._get_own_account(data.account_id)
-        self._ensure_type_matches_category(data.type, category)
+        category = get_own_category(self.db, self.user, data.category_id)
+        account = get_own_account(self.db, self.user, data.account_id)
+        ensure_type_matches_category(data.type, category)
 
         occurred_at = data.occurred_at
         if occurred_at is None:
@@ -82,11 +82,11 @@ class TransactionService:
         # category, must not create a mismatch.
         new_category_id = changes.get("category_id") or transaction.category_id
         new_type = changes.get("type") or transaction.type
-        category = self._get_own_category(new_category_id)
-        self._ensure_type_matches_category(new_type, category)
+        category = get_own_category(self.db, self.user, new_category_id)
+        ensure_type_matches_category(new_type, category)
 
         if changes.get("account_id") is not None:
-            self._get_own_account(changes["account_id"])
+            get_own_account(self.db, self.user, changes["account_id"])
 
         for field_name, new_value in changes.items():
             if field_name == "note":
@@ -104,25 +104,3 @@ class TransactionService:
         transaction = self.get_transaction(transaction_id)
         self.transaction_repository.delete(transaction)
         self.db.commit()
-
-    # --------------------------------------------------------------- helpers
-
-    def _get_own_category(self, category_id: uuid.UUID) -> Category:
-        # get_by_id filters by user_id: another user's category is "not found".
-        category = self.category_repository.get_by_id(self.user.id, category_id)
-        if category is None:
-            raise BusinessRuleError(f"Category {category_id} was not found.")
-        return category
-
-    def _get_own_account(self, account_id: uuid.UUID) -> Account:
-        account = self.account_repository.get_by_id(self.user.id, account_id)
-        if account is None:
-            raise BusinessRuleError(f"Account {account_id} was not found.")
-        return account
-
-    def _ensure_type_matches_category(self, transaction_type: TransactionType, category: Category) -> None:
-        # The two enums have the same values ("INCOME" / "EXPENSE"), so compare as text.
-        if str(transaction_type) != str(category.type):
-            raise BusinessRuleError(
-                f"An {transaction_type} transaction can't use the {category.type} category '{category.name}'."
-            )

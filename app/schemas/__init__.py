@@ -5,6 +5,7 @@ from app.schemas.budget import BudgetCreate, BudgetFilters, BudgetResponse, Budg
 from app.schemas.auth import TokenResponse, UserRegister, UserResponse, UserUpdate
 from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate
 from app.schemas.health import HealthResponse
+from app.schemas.recurring import RecurringCreate, RecurringResponse, RecurringUpdate, RunResultResponse
 from app.schemas.report import (
     CategorySpending,
     DashboardResponse,
@@ -38,7 +39,11 @@ __all__ = [
     "HealthResponse",
     "MonthTotals",
     "MonthlyReportResponse",
+    "RecurringCreate",
+    "RecurringResponse",
+    "RecurringUpdate",
     "ReportFilters",
+    "RunResultResponse",
     "TokenResponse",
     "TransactionCreate",
     "TransactionFilters",

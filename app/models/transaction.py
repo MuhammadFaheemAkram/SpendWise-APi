@@ -10,6 +10,8 @@ FOREIGN KEY DELETE RULES - three different choices, on purpose
   user_id      ON DELETE CASCADE    deleting a user deletes their transactions
   category_id  (default NO ACTION)  a category can't be deleted while used
   account_id   (default NO ACTION)  an account can't be deleted while used
+  recurring_transaction_id  ON DELETE SET NULL  (Phase 6) deleting the RULE keeps
+               the transactions it created; they just forget where they came from
 
 Why NO ACTION and not RESTRICT (the Android Room schema uses RESTRICT)?
 Both refuse to delete a category that transactions point to. The difference
@@ -27,11 +29,11 @@ the service, which checks before deleting. The foreign key is the safety net.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, Index, Numeric, String, Text
+from sqlalchemy import CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -53,6 +55,23 @@ class Transaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         # sort, so PostgreSQL reads just the 20 rows it needs instead of
         # sorting every transaction the user has.
         Index("ix_transactions_user_id_occurred_at", "user_id", "occurred_at"),
+        # IDEMPOTENCY (Phase 6): a rule can create AT MOST ONE transaction per
+        # occurrence date. If the job runs twice (a retry, two servers), the
+        # second INSERT hits this constraint and is skipped (ON CONFLICT DO
+        # NOTHING), so no duplicate rent payment can ever appear.
+        # Manual transactions have NULL in both columns, and PostgreSQL treats
+        # NULLs as distinct, so they never conflict with each other.
+        UniqueConstraint("recurring_transaction_id", "occurrence_date"),
+        # A generated transaction always knows its occurrence date.
+        # GOTCHA (found by a test): the first version said "both set or both
+        # empty". But deleting the rule sets recurring_transaction_id to NULL
+        # (ON DELETE SET NULL) and leaves occurrence_date, which broke that
+        # rule, so PostgreSQL refused to delete the rule at all. A CHECK
+        # constraint must allow every state the delete rules can produce.
+        CheckConstraint(
+            "recurring_transaction_id IS NULL OR occurrence_date IS NOT NULL",
+            name="generated_has_occurrence_date",
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
@@ -74,6 +93,14 @@ class Transaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     note: Mapped[str | None] = mapped_column(Text)
+
+    # Phase 6: set only on transactions CREATED BY a recurring rule.
+    # No separate index: the unique constraint above starts with this column.
+    recurring_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("recurring_transactions.id", ondelete="SET NULL")
+    )
+    # Which occurrence of the rule this is (the user's local date), for idempotency.
+    occurrence_date: Mapped[date | None] = mapped_column(Date)
 
     # Loaded together with transactions (one extra query for a whole page), so
     # the response can include the account's currency.

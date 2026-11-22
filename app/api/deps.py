@@ -33,9 +33,11 @@ from app.services import (
     AuthService,
     BudgetService,
     CategoryService,
+    RecurringService,
     ReportService,
     TransactionService,
 )
+from app.core.clock import Clock, get_clock
 
 # "A SQLAlchemy Session, created by get_db()".
 DbSession = Annotated[Session, Depends(get_db)]
@@ -106,9 +108,19 @@ def get_report_service(db: DbSession, user: CurrentUser) -> ReportService:
     return ReportService(db, user)
 
 
+# Phase 6: "what time is it?" is a dependency too, so tests can freeze time
+# with app.dependency_overrides[get_clock] (see app/core/clock.py).
+ClockDep = Annotated[Clock, Depends(get_clock)]
+
+
+def get_recurring_service(db: DbSession, user: CurrentUser, clock: ClockDep) -> RecurringService:
+    return RecurringService(db, user, clock)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]
 AccountServiceDep = Annotated[AccountService, Depends(get_account_service)]
 TransactionServiceDep = Annotated[TransactionService, Depends(get_transaction_service)]
 BudgetServiceDep = Annotated[BudgetService, Depends(get_budget_service)]
 ReportServiceDep = Annotated[ReportService, Depends(get_report_service)]
+RecurringServiceDep = Annotated[RecurringService, Depends(get_recurring_service)]

@@ -25,6 +25,7 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | Data isolation | `user_id` on every owned table; services built per user; others' items → 404 | Can't forget the owner filter; doesn't reveal what exists |
 | Derived values | Balances and budget `spent` calculated by SQL on every read, never stored | Always correct; the Android stored `spentAmount` goes stale |
 | Months | `DATE` (first day) in the database, `"YYYY-MM"` in JSON, boundaries in the user's time zone (`users.time_zone`, IANA name) | Sortable, comparable, matches the Android month key; a month starts at the user's local midnight |
+| Background jobs | In-process scheduler thread + cron script, both calling one idempotent `generate_due()` | Simple to read; safe with several servers (SKIP LOCKED + unique constraint) |
 | Reports | Aggregated in SQL (`GROUP BY`), one currency per report, empty months filled with zeros | One query instead of N; never mixes currencies; charts have no gaps |
 | Currencies | Never summed across currencies; a budget only counts spending in its own currency | 40 EUR + 100 USD is not 140 of anything |
 
@@ -37,8 +38,8 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | 3 | Transactions | Cross-entity rules (category type must match), ownership checks, server-side filters/search/sort + pagination, indexes, "in use" → 409 (FK `NO ACTION`, not `RESTRICT`), UTC times | ✅ Done |
 | 4 | Budgets and account balances | Derived vs stored values, `SUM` + `LEFT JOIN` + `GROUP BY`, composite unique (user, month, category) and column order, CASCADE vs NO ACTION per relationship, months as `DATE` | ✅ Done |
 | 5 | Dashboard and reports | `GROUP BY` (category and calculated month), month bucketing in the user's time zone, one query instead of N, filling gaps, user time zone setting | ✅ Done |
-| 6 | Recurring transactions | Background scheduler, idempotent generation, date edge cases, fake clock in tests | Next |
-| 7 | Production basics | Per-user settings, CSV streaming export, consistent errors, logging, Docker Compose | |
+| 6 | Recurring transactions | Background scheduler (lifespan thread), idempotent generation (UNIQUE + ON CONFLICT DO NOTHING), FOR UPDATE SKIP LOCKED, anchor-based date maths, injected clock, SET NULL delete rule, partial index | ✅ Done |
+| 7 | Production basics | Per-user settings, CSV streaming export, consistent errors, logging, Docker Compose | Next |
 | 8 | Android integration | Retrofit + login, token storage and refresh, Decimal money in the app, Room's new role | |
 
 ### Adjustments made during Phase 1

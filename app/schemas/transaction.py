@@ -80,6 +80,9 @@ class TransactionResponse(CamelModel):
     currency: str  # from the account
     occurred_at: datetime
     note: str | None
+    # Phase 6: the recurring rule that created it (null when entered by hand,
+    # or when that rule was deleted later).
+    recurring_transaction_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime
 

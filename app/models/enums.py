@@ -44,3 +44,15 @@ class TransactionSort(StrEnum):
     OLDEST = "OLDEST"
     HIGHEST_AMOUNT = "HIGHEST_AMOUNT"
     LOWEST_AMOUNT = "LOWEST_AMOUNT"
+
+
+class RecurrenceFrequency(StrEnum):
+    """
+    How often a recurring transaction repeats (Phase 6).
+    The Android app has WEEKLY and MONTHLY; YEARLY is added for yearly bills
+    (insurance, subscriptions) and teaches the 29 February edge case.
+    """
+
+    WEEKLY = "WEEKLY"
+    MONTHLY = "MONTHLY"
+    YEARLY = "YEARLY"

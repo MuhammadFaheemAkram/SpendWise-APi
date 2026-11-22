@@ -328,6 +328,59 @@ FROM transactions ... GROUP BY month ORDER BY month
 
 Each query is a network round trip, so 1 beats N even when each of the N is fast. Watch for it with `SQL_ECHO=true`: a burst of near-identical SELECTs means an N+1.
 
+## Background Jobs (Phase 6)
+
+- Work that must happen **without a request** (create this month's rent, send reminders) needs a background job. The phone can't do it reliably: the Android worker never runs while the phone is off, and its `doWork()` here was empty.
+- Our scheduler is a plain thread started in FastAPI's **lifespan** (startup/shutdown hook). It runs once at startup (to catch up after downtime), then every hour. `threading.Event().wait(timeout)` sleeps but wakes instantly on `stop()`.
+- A failing run is **logged, not raised**, or one bad run would kill the thread forever.
+- Production alternatives: cron or a Kubernetes CronJob running `python -m scripts.run_recurring`, APScheduler, Celery beat. Keep the job logic in a plain function (`generate_due`) so any of them can call it.
+
+## Idempotency: Safe to Run Twice (Phase 6)
+
+A job WILL run twice sometimes (a retry after a crash, two servers, a manual "sync now"). Make the second run harmless:
+
+1. **A unique constraint on the natural key**: `UNIQUE (recurring_transaction_id, occurrence_date)`, so one rule can create one transaction per date, ever.
+2. **`INSERT ... ON CONFLICT DO NOTHING RETURNING id`**: a duplicate is skipped silently, and `RETURNING` tells you whether a row was inserted. SQLAlchemy: `postgresql.insert(Model).values(...).on_conflict_do_nothing(constraint=...)`.
+3. **Commit the side effect and the bookkeeping together**: the new transaction and the rule's new `next_run_date` are in one commit, so a crash can't save one without the other.
+
+## Job Queues in PostgreSQL: FOR UPDATE SKIP LOCKED (Phase 6)
+
+```sql
+SELECT ... FROM recurring_transactions WHERE <due> ORDER BY next_run_date LIMIT 1
+FOR UPDATE OF recurring_transactions SKIP LOCKED
+```
+
+- `FOR UPDATE` locks the row until COMMIT: no other worker can process it meanwhile.
+- `SKIP LOCKED` makes other workers **skip** locked rows instead of waiting, so N workers share the work without blocking each other.
+- Claim **one** row, process it, commit, repeat. The lock is held only briefly.
+- After locking, use the values you just read (`populate_existing=True`), not a cached copy from the session's identity map.
+- This is how many production job queues on PostgreSQL work (e.g. `pg-boss`, `good_job`, Oban).
+
+## Recurring Dates: Compute From the Anchor (Phase 6)
+
+- Calculate the n-th occurrence from the **start date**: `start + n months`, never "previous + 1 month". Stepping from the previous date drifts: Jan 31 → Feb 28 → Mar 28 → ... forever.
+- Clamp to the month's last day: Jan 31 + 1 month = Feb 28 (29 in leap years); Feb 29 + 1 year = Feb 28.
+- A schedule date is a **local calendar date** (`DATE`), not a moment. "Due" = `next_run_date <= the user's local today`, computed in SQL with `timezone(users.time_zone, now)`.
+- Give generated transactions a time far from midnight (**noon** local) so a time-zone conversion never moves them to another day.
+- Product decisions are part of the design: re-enabling a paused rule **skips** missed occurrences, and catch-up after downtime **creates** them.
+
+## Testing Time: Inject a Clock (Phase 6)
+
+- Code that calls `datetime.now()` directly can only be tested on the right day. Ask a `Clock` object instead; tests pass a `FixedClock` and move it with `clock.set(...)`.
+- In FastAPI, the clock is a dependency (`get_clock`), so tests swap it with `app.dependency_overrides`, like `get_db`.
+- Android equivalent: inject `java.time.Clock` and use `Clock.fixed(...)` in tests.
+
+## Migrations: Enum Types Shared by Two Tables (Phase 6)
+
+- `recurring_transactions.type` reuses the existing `transaction_type` enum. Autogenerate tried to `CREATE TYPE` it again → `type "transaction_type" already exists`. Use `postgresql.ENUM(..., create_type=False)` in the migration.
+- Autogenerate doesn't detect CHECK constraints added to **existing** tables; add them by hand (`op.create_check_constraint`).
+- PostgreSQL DDL is transactional: the failed half-migration was rolled back completely, with nothing to clean up.
+- **Never edit a migration that has already been applied.** If it's only on your machine, `alembic downgrade` *first*, then edit, then upgrade. Edited afterwards, the downgrade can't find what it expects (we hit this and fixed the dev DB by hand).
+
+## CHECK Constraints Must Survive Your Delete Rules (Phase 6)
+
+The first constraint said "`recurring_transaction_id` and `occurrence_date` are both set or both empty". But `ON DELETE SET NULL` empties only the foreign key column, so deleting a rule produced "id empty, date set" and PostgreSQL refused the delete. A test caught it. When you add a CHECK, walk through every `ON DELETE` path that touches those columns.
+
 ## Shell Gotchas Met Along The Way (Phase 1)
 
 - zsh does not split `$cmd` into words: `alembic $cmd` with `cmd="upgrade head"` fails.
