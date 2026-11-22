@@ -36,6 +36,14 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # A disabled account can't use the API (403), but its data is kept.
     is_active: Mapped[bool] = mapped_column(default=True)
 
+    # Phase 5: the user's IANA time zone, e.g. "Asia/Karachi". It decides where
+    # a month starts and ends for budgets, the dashboard and reports (see
+    # app/core/months.py). Stored on the user, not sent with each request, so
+    # background jobs (Phase 6) can use it too, with no request around.
+    # server_default: PostgreSQL fills 'UTC' into rows that already exist, so
+    # the migration needs no backfill step (compare with Phase 2's user_id).
+    time_zone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
+
     # One user -> many categories / accounts.
     # passive_deletes=True: deleting a user lets PostgreSQL's ON DELETE CASCADE
     # remove their rows, instead of SQLAlchemy loading every row first.

@@ -4,6 +4,7 @@ Authentication endpoints (all under /api/v1):
     POST /auth/register   create an account            -> 201 (409 if the email is taken)
     POST /auth/login      email + password -> token     -> 200 (401 if wrong)
     GET  /auth/me         who am I? (needs a token)     -> 200 (401 / 403)
+    PATCH /auth/me        change name / time zone       -> 200 (Phase 5)
 
 HOW THE APP USES THIS
     1. POST /auth/register once (sign-up screen).
@@ -22,7 +23,7 @@ from fastapi import APIRouter, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
 
 from app.api.deps import AuthServiceDep, CurrentUser
-from app.schemas import TokenResponse, UserRegister, UserResponse
+from app.schemas import TokenResponse, UserRegister, UserResponse, UserUpdate
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -57,3 +58,14 @@ def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], service: AuthSe
 def read_current_user(user: CurrentUser):
     """The logged-in user. The simplest way to check that a token works."""
     return user
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_current_user(user_in: UserUpdate, user: CurrentUser, service: AuthServiceDep):
+    """
+    Change your name and/or time zone (an IANA name such as `Asia/Karachi`).
+
+    The time zone decides where months start for budgets, the dashboard and
+    reports. The Android app can send `TimeZone.getDefault().id` after login.
+    """
+    return service.update_profile(user, user_in)

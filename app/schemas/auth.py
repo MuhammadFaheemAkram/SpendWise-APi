@@ -6,9 +6,9 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, EmailStr, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, EmailStr, Field, StringConstraints
 
-from app.schemas.common import CamelModel
+from app.schemas.common import CamelModel, TimeZoneName
 
 
 def normalize_email(value: object) -> object:
@@ -34,6 +34,17 @@ class UserRegister(CamelModel):
     email: Email = Field(examples=["ali@example.com"])
     password: Password = Field(examples=["a-long-secret-phrase"])
     full_name: FullName = Field(examples=["Ali Khan"])
+    # Optional: the app sends the phone's zone (TimeZone.getDefault().id).
+    time_zone: TimeZoneName = Field(default="UTC", examples=["Asia/Karachi"])
+
+
+class UserUpdate(CamelModel):
+    """Body of PATCH /auth/me. Only the fields sent are changed."""
+
+    model_config = ConfigDict(extra="forbid")  # email / password changes are not handled here
+
+    full_name: FullName | None = None
+    time_zone: TimeZoneName | None = Field(default=None, examples=["Europe/Berlin"])
 
 
 class UserResponse(CamelModel):
@@ -43,6 +54,7 @@ class UserResponse(CamelModel):
     email: str
     full_name: str
     is_active: bool
+    time_zone: str
     created_at: datetime
 
 

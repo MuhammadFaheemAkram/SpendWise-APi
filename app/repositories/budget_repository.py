@@ -11,7 +11,7 @@ from decimal import Decimal
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from app.core.months import month_range_utc
+from app.core.months import month_range
 from app.models import Account, Budget, Transaction, TransactionType
 
 ZERO = Decimal("0.00")
@@ -51,7 +51,7 @@ class BudgetRepository:
         self.db = db
 
     def list_progress(
-        self, user_id: uuid.UUID, month: date, budget_id: uuid.UUID | None = None
+        self, user_id: uuid.UUID, month: date, time_zone: str, budget_id: uuid.UUID | None = None
     ) -> list[BudgetProgress]:
         """
         The user's budgets for one month, each with its `spent` amount, in ONE query.
@@ -61,7 +61,7 @@ class BudgetRepository:
             SELECT t.category_id, a.currency, SUM(t.amount) AS spent
             FROM transactions t JOIN accounts a ON a.id = t.account_id
             WHERE t.user_id = ? AND t.type = 'EXPENSE'
-              AND t.occurred_at >= '2026-11-01 00:00Z' AND t.occurred_at < '2026-12-01 00:00Z'
+              AND t.occurred_at >= <Nov 1 00:00 in the user's zone> AND t.occurred_at < <Dec 1 00:00 ...>
             GROUP BY t.category_id, a.currency
 
         Step 2 - LEFT JOIN the budgets to those sums:
@@ -85,7 +85,8 @@ class BudgetRepository:
         Android equivalent: CalculateBudgetProgressUseCase loads every
         transaction and filters them in Kotlin for every budget.
         """
-        start, end = month_range_utc(month)
+        # Phase 5: the month starts at midnight where the USER lives, not in UTC.
+        start, end = month_range(month, time_zone)
 
         spent_per_category = (
             select(

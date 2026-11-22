@@ -268,7 +268,7 @@ Same uniqueness either way, so pick the order that also speeds up your most comm
 - The API still speaks `"2026-11"`. One `Annotated` type does the translation: `BeforeValidator` (text → date on input), `PlainSerializer(..., when_used="json")` (date → text in JSON output), `WithJsonSchema` (Swagger shows a `YYYY-MM` string).
 - **Gotcha:** without `when_used="json"`, `model_dump()` also returns the string, and SQL then compares a `DATE` with text: `operator does not exist: date = character varying`.
 - Month ranges reuse Phase 3's half-open rule: `[Nov 1 00:00, Dec 1 00:00)`. December rolls over to January (`next_month()`, tested).
-- Phase 4 uses UTC midnight. A user in Karachi (UTC+5) spending at 01:00 on Dec 1 is still "November" in UTC. Phase 5 fixes this with the user's time zone.
+- Phase 4 used UTC midnight, so a user in Karachi (UTC+5) spending at 01:00 on Dec 1 was still "November". **Fixed in Phase 5** with the user's time zone (next sections).
 
 ## CASCADE or NO ACTION? Decide Per Relationship (Phase 4)
 
@@ -298,6 +298,35 @@ def from_progress(cls, item: "BudgetProgress"): ...   # hint in quotes
 ```
 
 Kotlin has no such problem, because its compiler sees all files at once. Python runs imports top to bottom, at runtime.
+
+## The User's Time Zone (Phase 5)
+
+- A month is a **local** idea: November starts at `2026-10-31 19:00Z` for a Karachi user and at `2026-11-01 04:00Z` for a New York user. Stored moments stay in UTC; only the **boundaries** move.
+- Store the zone **on the user** (`users.time_zone`, an IANA name like `Asia/Karachi`), not per request: background jobs (Phase 6) need it with no request around. Android sends `TimeZone.getDefault().id` (`PATCH /auth/me`).
+- Use zone **names**, not offsets: `+05:00` can't know about daylight saving time; `America/New_York` is UTC-4 in summer and UTC-5 in winter. Python's `zoneinfo` handles it: `datetime(2026, 11, 1, tzinfo=ZoneInfo("America/New_York"))`.
+- "Current month" depends on the zone too: at 23:30 UTC on Nov 30 it's already December in Karachi.
+- Adding a NOT NULL column with the **same** value for every existing row needs no expand/backfill: `server_default='UTC'` fills existing rows in one step (compare with Phase 2, where every row needed a different owner).
+
+## GROUP BY Month in a Time Zone (Phase 5)
+
+```sql
+SELECT date_trunc('month', timezone('Asia/Karachi', occurred_at)) AS month, SUM(...)
+FROM transactions ... GROUP BY month ORDER BY month
+```
+
+- `date_trunc('month', occurred_at)` alone cuts months in the **connection's** zone (UTC for us). That's a silent bug for every non-UTC user.
+- `timezone(zone, ts)` (= `ts AT TIME ZONE zone`) turns a moment into local wall-clock time **first**; then `date_trunc` cuts the local month.
+- `GROUP BY` returns only months that **have** rows. A chart needs every month, so fill the gaps: either in Python (what we do: walk month by month, zero when missing) or in SQL with `generate_series()` + `LEFT JOIN`.
+
+## One Query Instead of N (Phase 5)
+
+| Question | N-query way | One-query way |
+| --- | --- | --- |
+| Spending per category | one `SUM` per category (8 queries) | `GROUP BY category_id` |
+| Income/expense for 6 months | one query per month (6 queries) | `GROUP BY date_trunc('month', ...)` |
+| Totals for a month | one query per type | `SUM(...) FILTER (WHERE type = ...)` |
+
+Each query is a network round trip, so 1 beats N even when each of the N is fast. Watch for it with `SQL_ECHO=true`: a burst of near-identical SELECTs means an N+1.
 
 ## Shell Gotchas Met Along The Way (Phase 1)
 

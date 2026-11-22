@@ -13,7 +13,7 @@ from datetime import date
 
 import pytest
 
-from app.core.months import month_range_utc, next_month, parse_month_key
+from app.core.months import month_range, next_month, parse_month_key
 
 URL = "/api/v1/budgets"
 TRANSACTIONS = "/api/v1/transactions"
@@ -91,7 +91,7 @@ def test_parse_month_key():
 def test_next_month_rolls_over_the_year():
     assert next_month(date(2026, 11, 1)) == date(2026, 12, 1)
     assert next_month(date(2026, 12, 1)) == date(2027, 1, 1)
-    start, end = month_range_utc(date(2026, 12, 1))
+    start, end = month_range(date(2026, 12, 1), "UTC")
     assert start.isoformat() == "2026-12-01T00:00:00+00:00"
     assert end.isoformat() == "2027-01-01T00:00:00+00:00"
 

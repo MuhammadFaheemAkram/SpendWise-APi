@@ -1,24 +1,31 @@
 """
-Calendar-month helpers (Phase 4).
+Calendar-month and time-zone helpers.
 
-A budget belongs to ONE calendar month, written "2026-11" in the API, like the
-Android app's "yyyy-MM" month key. In Python and PostgreSQL it is stored as the
-FIRST DAY of that month: date(2026, 11, 1). A real `date` (not the text
-"2026-11") can be compared, sorted and checked by the database.
+A month is written "2026-11" in the API, like the Android app's "yyyy-MM"
+month key. In Python and PostgreSQL it is the FIRST DAY of that month:
+date(2026, 11, 1). A real `date` (not the text "2026-11") can be compared,
+sorted and checked by the database.
 
 Which transactions are "in November"? The same half-open range as Phase 3:
 
     [Nov 1 00:00, Dec 1 00:00)    start included, end excluded
 
-TIME ZONE - a known limitation, fixed in Phase 5
-------------------------------------------------
-"Nov 1 00:00" depends on WHERE you are: midnight in Karachi is 19:00 UTC on
-Oct 31. Phase 4 uses UTC midnight for everyone. So a purchase at 01:00 on
-Dec 1 in Karachi (20:00 UTC Nov 30) counts towards the November budget.
-Phase 5 adds the user's time zone and passes it in here.
+TIME ZONES (Phase 5)
+--------------------
+"Nov 1 00:00" depends on WHERE the user is. Midnight in Karachi (UTC+5) is
+19:00 UTC on Oct 31. So every month range is built in the USER'S time zone
+(users.time_zone, e.g. "Asia/Karachi"), then compared with the stored UTC
+moments. Phase 4 used UTC midnight for everyone: a purchase at 01:00 on
+Dec 1 in Karachi wrongly counted towards November. Fixed here.
+
+Python's `zoneinfo` knows every zone's rules, including daylight saving time:
+New York's November starts at 04:00 UTC (summer time) and its December at
+05:00 UTC (winter time), and `month_range` gets both right.
 """
 
-from datetime import UTC, date, datetime
+from datetime import date, datetime
+from functools import lru_cache
+from zoneinfo import ZoneInfo, available_timezones
 
 # Keeps dates sensible and makes "next month" always valid (date() stops at 9999).
 FIRST_YEAR = 1900
@@ -58,21 +65,51 @@ def next_month(month: date) -> date:
     return date(month.year, month.month + 1, 1)
 
 
-def current_month() -> date:
-    """The first day of the current month, in UTC."""
-    today = datetime.now(UTC).date()
-    return date(today.year, today.month, 1)
+def previous_month(month: date) -> date:
+    """date(2026, 1, 1) -> date(2025, 12, 1). January rolls back to December."""
+    if month.month == 1:
+        return date(month.year - 1, 12, 1)
+    return date(month.year, month.month - 1, 1)
 
 
-def month_range_utc(month: date) -> tuple[datetime, datetime]:
+@lru_cache(maxsize=1)
+def known_time_zones() -> frozenset[str]:
     """
-    The half-open range [start, end) of one month, as UTC moments:
+    Every IANA time zone name Python knows ("Asia/Karachi", "Europe/Berlin", ...).
+    Loaded once, then remembered (@lru_cache): reading the list is slow-ish.
+    """
+    return frozenset(available_timezones())
 
-        date(2026, 11, 1) -> (2026-11-01 00:00Z, 2026-12-01 00:00Z)
+
+def check_time_zone(name: str) -> str:
+    """Return the name if it's a real IANA zone, else raise ValueError (-> 422)."""
+    if name not in known_time_zones():
+        raise ValueError(f"Unknown time zone '{name}'. Use an IANA name such as 'Asia/Karachi' or 'UTC'.")
+    return name
+
+
+def current_month(time_zone: str = "UTC") -> date:
+    """
+    The first day of the month it is NOW for the user.
+    At 23:30 UTC on Nov 30 it is already December in Karachi.
+    """
+    now = datetime.now(ZoneInfo(time_zone))
+    return date(now.year, now.month, 1)
+
+
+def month_range(month: date, time_zone: str = "UTC") -> tuple[datetime, datetime]:
+    """
+    The half-open range [start, end) of one month in the user's time zone:
+
+        date(2026, 11, 1), "Asia/Karachi"
+            -> (2026-11-01 00:00+05:00, 2026-12-01 00:00+05:00)
+             = (2026-10-31 19:00Z,      2026-11-30 19:00Z)
 
     Use as:  occurred_at >= start AND occurred_at < end
+    (PostgreSQL compares the exact moments, whatever the offsets.)
     """
-    start = datetime(month.year, month.month, 1, tzinfo=UTC)
+    zone = ZoneInfo(time_zone)
+    start = datetime(month.year, month.month, 1, tzinfo=zone)
     following = next_month(month)
-    end = datetime(following.year, following.month, 1, tzinfo=UTC)
+    end = datetime(following.year, following.month, 1, tzinfo=zone)
     return start, end

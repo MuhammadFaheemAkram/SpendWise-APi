@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Annotated
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -25,7 +26,7 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
-from app.core.months import format_month_key, parse_month_key
+from app.core.months import check_time_zone, format_month_key, parse_month_key
 
 
 class CamelModel(BaseModel):
@@ -104,4 +105,15 @@ MonthKey = Annotated[
     BeforeValidator(to_month_start),
     PlainSerializer(format_month_key, return_type=str, when_used="json"),
     WithJsonSchema({"type": "string", "pattern": r"^\d{4}-\d{2}$", "examples": ["2026-11"]}),
+]
+
+
+# An IANA time zone name: "Asia/Karachi", "Europe/London", "UTC".
+# Android: TimeZone.getDefault().id gives exactly this kind of name.
+# Fixed offsets like "+05:00" are NOT accepted: an offset can't know about
+# daylight saving time, a zone name can.
+TimeZoneName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=64),
+    AfterValidator(check_time_zone),
 ]

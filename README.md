@@ -11,9 +11,10 @@ It is a learning project, built phase by phase:
 | [docs/PHASE_2_SUMMARY.md](docs/PHASE_2_SUMMARY.md) | Users, login (JWT), ownership, the expand/backfill/contract migration |
 | [docs/PHASE_3_SUMMARY.md](docs/PHASE_3_SUMMARY.md) | Transactions, filters/search/sort/pagination, foreign key delete rules, UTC times |
 | [docs/PHASE_4_SUMMARY.md](docs/PHASE_4_SUMMARY.md) | Budgets and live account balances: derived values, SUM + LEFT JOIN + GROUP BY |
+| [docs/PHASE_5_SUMMARY.md](docs/PHASE_5_SUMMARY.md) | Dashboard, monthly report, trend: GROUP BY, months in the user's time zone |
 | [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md) | All concepts so far (sync vs async, pool sizing, money, UUIDs, enums, ...) |
 
-**Current state: Phase 4.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. Everything belongs to a user, and each user only sees their own data.
+**Current state: Phase 5.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. A dashboard, a monthly report and an income-vs-expense trend are aggregated in SQL, with months in each user's own time zone. Everything belongs to a user, and each user only sees their own data.
 
 ---
 
@@ -36,7 +37,7 @@ This project is **synchronous** on purpose (simpler while learning). Sync endpoi
 spendwise-api/
 ├── app/
 │   ├── main.py                 ← FastAPI app (start here)
-│   ├── core/                   ← config, database (pool sizing), errors, security (hashing + JWT), months
+│   ├── core/                   ← config, database (pool sizing), errors, security (hashing + JWT), months + time zones
 │   ├── models/                 ← tables: base (UUID + timestamps), enums, user, category, account, transaction, budget
 │   ├── schemas/                ← JSON shapes + reusable types (Name, Money, CurrencyCode, MonthKey ...)
 │   ├── repositories/           ← SQL queries
@@ -98,7 +99,7 @@ Postgres.app may not start automatically after a reboot. If `/health` reports `"
 
 Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-explorer-api on 8000.
 
-## API (Phase 4)
+## API (Phase 5)
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -106,6 +107,7 @@ Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-ex
 | POST | `/api/v1/auth/register` | 201 · 409 email taken · 422 invalid (no login) |
 | POST | `/api/v1/auth/login` | **form data** `username=<email>&password=...` → `access_token` (no login) |
 | GET | `/api/v1/auth/me` | The logged-in user |
+| PATCH | `/api/v1/auth/me` | Change `fullName` / `timeZone` (IANA name, e.g. `Asia/Karachi`) |
 | GET | `/api/v1/categories?type=INCOME\|EXPENSE` | Sorted by type, then name |
 | POST | `/api/v1/categories` | 201 · 409 duplicate name for that type · 422 invalid |
 | GET · PATCH · DELETE | `/api/v1/categories/{id}` | `type` cannot be changed · DELETE 409 while used by transactions (its budgets are deleted with it) |
@@ -118,10 +120,13 @@ Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-ex
 | GET | `/api/v1/budgets?month=2026-11` | That month's budgets, most used first, with live `spent`, `remaining`, `progress`, `isOverBudget` |
 | POST | `/api/v1/budgets` | 201 · 409 category already has a budget that month · 422 not your / not an EXPENSE category |
 | GET · PATCH · DELETE | `/api/v1/budgets/{id}` | |
+| GET | `/api/v1/dashboard?month=&currency=` | Month totals, budget totals, spending per category, 5 latest transactions (default: this month) |
+| GET | `/api/v1/reports/monthly?month=&currency=` | Totals, spending per category with percentages, top category, largest transaction |
+| GET | `/api/v1/reports/trend?months=6&endMonth=&currency=` | Income / expenses / net per month, oldest first, empty months as zeros |
 
 Everything except `/health`, `register` and `login` needs `Authorization: Bearer <access_token>` (401 without it). You only ever see your own data; another user's item answers 404.
 
-Money is always a **string** in JSON: `"openingBalance": "3700.00"`. IDs are UUIDs. Times are ISO 8601 with a time zone; the API always answers in UTC (`2026-11-05T12:00:00Z`). Months are `"YYYY-MM"` (`"2026-11"`).
+Money is always a **string** in JSON: `"openingBalance": "3700.00"`. IDs are UUIDs. Times are ISO 8601 with a time zone; the API always answers in UTC (`2026-11-05T12:00:00Z`). Months are `"YYYY-MM"` (`"2026-11"`) and start at midnight in **your** time zone (set at register or with `PATCH /auth/me`; default `UTC`). Reports cover one currency at a time (default `USD`).
 
 Why is login form data and not JSON (and is that less or more secure)? See [Why Login Uses Form Data](docs/LEARNING_NOTES.md#why-login-uses-form-data-not-json-phase-2). Short answer: it's the OAuth2 standard; security comes from HTTPS, not the body format.
 
@@ -139,7 +144,7 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
   -d '{"name": "Savings", "type": "BANK", "openingBalance": "1500.50", "currency": "usd"}'
 ```
 
-## Suggested reading order (Phase 4)
+## Suggested reading order (Phase 5)
 
 1. `app/core/database.py`: engine, session, and the connection-pool sizing lesson
 2. `app/models/base.py`, `enums.py`, `category.py`, `account.py`
@@ -155,4 +160,6 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
 12. Phase 4: `app/repositories/account_repository.py` (`list_balances`, the SQL is in the docstring) → `tests/test_balances.py`
 13. `app/models/budget.py` → `app/core/months.py` → `MonthKey` in `app/schemas/common.py` → `app/repositories/budget_repository.py` → `app/services/budget_service.py`
 14. `tests/test_budgets.py`
-15. `docs/PHASE_2_SUMMARY.md` … `docs/PHASE_4_SUMMARY.md` and `docs/LEARNING_NOTES.md`
+15. Phase 5: `app/core/months.py` (time zones) → `app/repositories/report_repository.py` (every query has its SQL in the docstring) → `app/services/report_service.py` (`trend` fills the gaps)
+16. `tests/test_time_zones.py` → `tests/test_reports.py`
+17. `docs/PHASE_2_SUMMARY.md` … `docs/PHASE_5_SUMMARY.md` and `docs/LEARNING_NOTES.md`

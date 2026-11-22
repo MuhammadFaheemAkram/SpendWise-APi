@@ -1,8 +1,9 @@
 """
 AuthService: registration and login.
 
-    register:  email + password + name  ->  new user (password HASHED) + default categories
-    login:     email + password         ->  signed access token (JWT)
+    register:        email + password + name  ->  new user (password HASHED) + default categories
+    login:           email + password         ->  signed access token (JWT)
+    update_profile:  name and/or time zone of the logged-in user (Phase 5)
 """
 
 from datetime import timedelta
@@ -19,7 +20,7 @@ from app.core.security import (
 )
 from app.models import User
 from app.repositories import UserRepository
-from app.schemas import TokenResponse, UserRegister
+from app.schemas import TokenResponse, UserRegister, UserUpdate
 from app.services.defaults import add_default_categories
 
 # The SAME message for "no such email" and "wrong password". A different
@@ -42,6 +43,7 @@ class AuthService:
             full_name=data.full_name,
             hashed_password=hash_password(data.password),  # never store the password itself
             is_active=True,
+            time_zone=data.time_zone,
         )
         self.user_repository.add(user)  # flush -> user.id is now known
         add_default_categories(self.db, user)
@@ -70,3 +72,15 @@ class AuthService:
         expires_in = timedelta(minutes=settings.access_token_expire_minutes)
         token = create_access_token(user.id, expires_in)
         return TokenResponse(access_token=token, expires_in=int(expires_in.total_seconds()))
+
+    def update_profile(self, user: User, data: UserUpdate) -> User:
+        """Change the logged-in user's name and/or time zone."""
+        changes = data.model_dump(exclude_unset=True)
+        for field_name, new_value in changes.items():
+            if new_value is None:
+                continue  # both fields are required columns: an explicit null is ignored
+            setattr(user, field_name, new_value)
+
+        self.db.commit()
+        self.db.refresh(user)
+        return user

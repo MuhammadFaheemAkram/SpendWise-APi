@@ -24,7 +24,8 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | Times | `TIMESTAMPTZ`, aware datetimes required, every connection in UTC, half-open `[from, to)` ranges | One exact moment per value; output doesn't depend on the server's time zone |
 | Data isolation | `user_id` on every owned table; services built per user; others' items → 404 | Can't forget the owner filter; doesn't reveal what exists |
 | Derived values | Balances and budget `spent` calculated by SQL on every read, never stored | Always correct; the Android stored `spentAmount` goes stale |
-| Months | `DATE` (first day) in the database, `"YYYY-MM"` in JSON, UTC boundaries until Phase 5 | Sortable, comparable, matches the Android month key |
+| Months | `DATE` (first day) in the database, `"YYYY-MM"` in JSON, boundaries in the user's time zone (`users.time_zone`, IANA name) | Sortable, comparable, matches the Android month key; a month starts at the user's local midnight |
+| Reports | Aggregated in SQL (`GROUP BY`), one currency per report, empty months filled with zeros | One query instead of N; never mixes currencies; charts have no gaps |
 | Currencies | Never summed across currencies; a budget only counts spending in its own currency | 40 EUR + 100 USD is not 140 of anything |
 
 ## Phases
@@ -35,8 +36,8 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | 2 | Users and authentication | Password hashing, JWT, `current_user` dependency, per-user scoping, 401/403/404, migration adding `user_id` to existing rows | ✅ Done |
 | 3 | Transactions | Cross-entity rules (category type must match), ownership checks, server-side filters/search/sort + pagination, indexes, "in use" → 409 (FK `NO ACTION`, not `RESTRICT`), UTC times | ✅ Done |
 | 4 | Budgets and account balances | Derived vs stored values, `SUM` + `LEFT JOIN` + `GROUP BY`, composite unique (user, month, category) and column order, CASCADE vs NO ACTION per relationship, months as `DATE` | ✅ Done |
-| 5 | Dashboard and reports | `GROUP BY`, month bucketing in the user's time zone, one query instead of N | Next |
-| 6 | Recurring transactions | Background scheduler, idempotent generation, date edge cases, fake clock in tests | |
+| 5 | Dashboard and reports | `GROUP BY` (category and calculated month), month bucketing in the user's time zone, one query instead of N, filling gaps, user time zone setting | ✅ Done |
+| 6 | Recurring transactions | Background scheduler, idempotent generation, date edge cases, fake clock in tests | Next |
 | 7 | Production basics | Per-user settings, CSV streaming export, consistent errors, logging, Docker Compose | |
 | 8 | Android integration | Retrofit + login, token storage and refresh, Decimal money in the app, Room's new role | |
 

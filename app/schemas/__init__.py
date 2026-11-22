@@ -2,9 +2,18 @@
 
 from app.schemas.account import AccountCreate, AccountResponse, AccountUpdate
 from app.schemas.budget import BudgetCreate, BudgetFilters, BudgetResponse, BudgetUpdate
-from app.schemas.auth import TokenResponse, UserRegister, UserResponse
+from app.schemas.auth import TokenResponse, UserRegister, UserResponse, UserUpdate
 from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate
 from app.schemas.health import HealthResponse
+from app.schemas.report import (
+    CategorySpending,
+    DashboardResponse,
+    MonthlyReportResponse,
+    MonthTotals,
+    ReportFilters,
+    TrendFilters,
+    TrendResponse,
+)
 from app.schemas.transaction import (
     TransactionCreate,
     TransactionFilters,
@@ -22,15 +31,23 @@ __all__ = [
     "BudgetResponse",
     "BudgetUpdate",
     "CategoryCreate",
+    "CategorySpending",
     "CategoryResponse",
     "CategoryUpdate",
+    "DashboardResponse",
     "HealthResponse",
+    "MonthTotals",
+    "MonthlyReportResponse",
+    "ReportFilters",
     "TokenResponse",
     "TransactionCreate",
     "TransactionFilters",
     "TransactionListResponse",
     "TransactionResponse",
     "TransactionUpdate",
+    "TrendFilters",
+    "TrendResponse",
     "UserRegister",
     "UserResponse",
+    "UserUpdate",
 ]
