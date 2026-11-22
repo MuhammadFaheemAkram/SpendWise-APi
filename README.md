@@ -13,9 +13,10 @@ It is a learning project, built phase by phase:
 | [docs/PHASE_4_SUMMARY.md](docs/PHASE_4_SUMMARY.md) | Budgets and live account balances: derived values, SUM + LEFT JOIN + GROUP BY |
 | [docs/PHASE_5_SUMMARY.md](docs/PHASE_5_SUMMARY.md) | Dashboard, monthly report, trend: GROUP BY, months in the user's time zone |
 | [docs/PHASE_6_SUMMARY.md](docs/PHASE_6_SUMMARY.md) | Recurring transactions: background job, idempotency, SKIP LOCKED, date edge cases, fake clock |
+| [docs/PHASE_7_SUMMARY.md](docs/PHASE_7_SUMMARY.md) | Production basics: settings, streaming CSV export, one error format, logging + request IDs, Docker |
 | [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md) | All concepts so far (sync vs async, pool sizing, money, UUIDs, enums, ...) |
 
-**Current state: Phase 6.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. A dashboard, a monthly report and an income-vs-expense trend are aggregated in SQL, with months in each user's own time zone. Recurring rules (rent, subscriptions) create real transactions on schedule through a background job. Everything belongs to a user, and each user only sees their own data.
+**Current state: Phase 7.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. A dashboard, a monthly report and an income-vs-expense trend are aggregated in SQL, with months in each user's own time zone. Recurring rules (rent, subscriptions) create real transactions on schedule through a background job. Production basics: per-user settings (currency, budget start day, time zone), a streaming CSV export, one consistent error format, request-ID logging, and Docker Compose. Everything belongs to a user, and each user only sees their own data.
 
 ---
 
@@ -38,7 +39,7 @@ This project is **synchronous** on purpose (simpler while learning). Sync endpoi
 spendwise-api/
 ├── app/
 │   ├── main.py                 ← FastAPI app (start here)
-│   ├── core/                   ← config, database, errors, security, months + time zones, clock, recurrence dates, scheduler
+│   ├── core/                   ← config, database, errors, security, months + time zones, clock, recurrence dates, scheduler, logging, middleware
 │   ├── models/                 ← tables: base (UUID + timestamps), enums, user, category, account, transaction, budget
 │   ├── schemas/                ← JSON shapes + reusable types (Name, Money, CurrencyCode, MonthKey ...)
 │   ├── repositories/           ← SQL queries
@@ -47,6 +48,9 @@ spendwise-api/
 ├── alembic/                    ← migrations
 ├── scripts/seed_demo_user.py   ← demo user + categories, accounts, 5 transactions, 4 budgets, 2 recurring rules
 ├── scripts/run_recurring.py    ← create due recurring transactions once (the "cron job" way)
+├── scripts/run_worker.py       ← the scheduler as its own process (the Docker `worker` service)
+├── Dockerfile, docker-compose.yml, .dockerignore
+├── requirements.txt            ← runtime packages; requirements-dev.txt adds the test tools
 ├── tests/                      ← tests
 └── docs/                       ← roadmap, phase summaries, learning notes
 ```
@@ -60,8 +64,10 @@ cd ~/BitFuse/Python/spendwise-api
 ```
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements-dev.txt
 ```
+
+`requirements-dev.txt` = the runtime packages (`requirements.txt`, what the Docker image installs) + the testing tools.
 
 Create the database user and databases in `psql -h localhost -d postgres`:
 
@@ -97,12 +103,14 @@ source .venv/bin/activate
 | Models and DB in sync? | `alembic check` |
 | Demo user + starter data (safe to repeat) | `python -m scripts.seed_demo_user` |
 | Create due recurring transactions now | `python -m scripts.run_recurring` (the API also does it every hour; turn that off with `RECURRING_SCHEDULER_ENABLED=false`) |
+| JSON logs instead of text | `LOG_JSON=true fastapi dev app/main.py --port 8001` |
+| Everything in Docker (API on 8002, DB on 5433) | `docker compose up --build` (needs Docker Desktop, plus `POSTGRES_PASSWORD` and `JWT_SECRET_KEY` in `.env`) |
 
 Postgres.app may not start automatically after a reboot. If `/health` reports `"database": "unavailable"`, open Postgres.app.
 
 Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-explorer-api on 8000.
 
-## API (Phase 6)
+## API (Phase 7)
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -129,10 +137,14 @@ Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-ex
 | GET · POST | `/api/v1/recurring-transactions` | WEEKLY / MONTHLY / YEARLY rules; a past `startDate` (≤ 1 year) creates missed occurrences at once |
 | POST | `/api/v1/recurring-transactions/run` | Create your due transactions now ("sync now"); safe to repeat |
 | GET · PATCH · DELETE | `/api/v1/recurring-transactions/{id}` | Pausing/resuming skips missed dates · DELETE keeps generated transactions |
+| GET · PATCH | `/api/v1/settings` | `timeZone`, `currency` (default for accounts, budgets, reports), `budgetStartDay` (1-28), `notificationsEnabled` |
+| GET | `/api/v1/transactions/export.csv` | Same filters as the list, every matching row, streamed as a CSV download |
 
 Everything except `/health`, `register` and `login` needs `Authorization: Bearer <access_token>` (401 without it). You only ever see your own data; another user's item answers 404.
 
 Money is always a **string** in JSON: `"openingBalance": "3700.00"`. IDs are UUIDs. Times are ISO 8601 with a time zone; the API always answers in UTC (`2026-11-05T12:00:00Z`). Months are `"YYYY-MM"` (`"2026-11"`) and start at midnight in **your** time zone (set at register or with `PATCH /auth/me`; default `UTC`). Reports cover one currency at a time (default `USD`).
+
+**Errors** always look like `{"detail": "...", "code": "NOT_FOUND", "requestId": "..."}`, plus `errors: [{field, location, message}]` for validation errors (422). Every response has an `X-Request-ID` header; the same id is in the server logs. Codes: `VALIDATION_ERROR`, `BUSINESS_RULE`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `INTERNAL_ERROR`.
 
 Why is login form data and not JSON (and is that less or more secure)? See [Why Login Uses Form Data](docs/LEARNING_NOTES.md#why-login-uses-form-data-not-json-phase-2). Short answer: it's the OAuth2 standard; security comes from HTTPS, not the body format.
 
@@ -150,7 +162,7 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
   -d '{"name": "Savings", "type": "BANK", "openingBalance": "1500.50", "currency": "usd"}'
 ```
 
-## Suggested reading order (Phase 6)
+## Suggested reading order (Phase 7)
 
 1. `app/core/database.py`: engine, session, and the connection-pool sizing lesson
 2. `app/models/base.py`, `enums.py`, `category.py`, `account.py`
@@ -170,4 +182,6 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
 16. `tests/test_time_zones.py` → `tests/test_reports.py`
 17. Phase 6: `app/core/recurrence.py` (anchor rule) → `app/models/recurring_transaction.py` → `app/repositories/recurring_repository.py` (SKIP LOCKED, ON CONFLICT) → `app/services/recurring_generator.py` → `app/core/scheduler.py` → `app/main.py` (lifespan) → `app/core/clock.py`
 18. `tests/test_recurrence_dates.py` → `tests/test_recurring.py` (fake clock, idempotency, locking)
-19. `docs/PHASE_2_SUMMARY.md` … `docs/PHASE_6_SUMMARY.md` and `docs/LEARNING_NOTES.md`
+19. Phase 7: `app/core/exceptions.py` (one error shape) → `app/core/logging.py` → `app/core/middleware.py` (request id) → `app/schemas/settings.py` → `app/core/months.py` (budget start day) → `TransactionService.export_csv` → `Dockerfile` → `docker-compose.yml`
+20. `tests/test_errors_and_logging.py`, `tests/test_settings.py`, `tests/test_export.py`
+21. `docs/PHASE_2_SUMMARY.md` … `docs/PHASE_7_SUMMARY.md` and `docs/LEARNING_NOTES.md`

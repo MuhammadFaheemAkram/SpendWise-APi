@@ -38,13 +38,15 @@ class BudgetService:
     # ------------------------------------------------------------------ READ
 
     def list_budgets(self, month: date) -> list[BudgetProgress]:
-        return self.budget_repository.list_progress(self.user.id, month, self.user.time_zone)
+        return self.budget_repository.list_progress(
+            self.user.id, month, self.user.time_zone, self.user.budget_start_day
+        )
 
     def get_budget(self, budget_id: uuid.UUID) -> BudgetProgress:
         budget = self._get_own_budget(budget_id)
         # The same query as the list, narrowed to this one budget.
         found = self.budget_repository.list_progress(
-            self.user.id, budget.month, self.user.time_zone, budget_id=budget.id
+            self.user.id, budget.month, self.user.time_zone, self.user.budget_start_day, budget_id=budget.id
         )
         return found[0]
 
@@ -59,7 +61,7 @@ class BudgetService:
             category_id=category.id,
             month=data.month,
             limit_amount=data.limit_amount,
-            currency=data.currency,
+            currency=data.currency or self.user.currency,  # default: the user's setting
         )
         self.budget_repository.add(budget)
         self.db.commit()

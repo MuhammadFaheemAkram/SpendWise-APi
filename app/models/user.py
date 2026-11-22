@@ -8,7 +8,7 @@ API only ever shows a user their OWN rows.
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import String
+from sqlalchemy import CheckConstraint, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -23,6 +23,11 @@ if TYPE_CHECKING:
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "users"
+
+    __table_args__ = (
+        CheckConstraint("budget_start_day BETWEEN 1 AND 28", name="budget_start_day_range"),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_iso_code"),
+    )
 
     # Stored lower-case (the schema normalizes it), so a plain UNIQUE constraint
     # is enough to stop "Ali@x.com" and "ali@x.com" from both registering.
@@ -44,6 +49,18 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # server_default: PostgreSQL fills 'UTC' into rows that already exist, so
     # the migration needs no backfill step (compare with Phase 2's user_id).
     time_zone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
+
+    # Phase 7: per-user SETTINGS (GET / PATCH /api/v1/settings).
+    # Only settings the SERVER needs live here. Dark mode is a per-device
+    # display choice and stays on the phone (DataStore), like the Android
+    # app's demoDataInitialized flag.
+    #
+    # Default currency for new accounts, new budgets and reports.
+    currency: Mapped[str] = mapped_column(String(3), default="USD", server_default="USD")
+    # Day of the month a budget month starts (1-28); see app/core/months.py.
+    budget_start_day: Mapped[int] = mapped_column(default=1, server_default="1")
+    # Stored for later push reminders (e.g. "rent is due tomorrow").
+    notifications_enabled: Mapped[bool] = mapped_column(default=True, server_default="true")
 
     # One user -> many categories / accounts.
     # passive_deletes=True: deleting a user lets PostgreSQL's ON DELETE CASCADE

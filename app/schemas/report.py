@@ -6,7 +6,7 @@ Android models these replace (all calculated on the phone today):
     MonthlyReport     -> MonthlyReportResponse
     CategorySpending  -> CategorySpending
 
-Every report is for ONE currency (default USD) and uses the user's time zone
+Every report is for ONE currency (default: the user's currency setting) and uses the user's time zone
 to decide where a month starts. Both are echoed back in the response, so the
 app can show exactly what was calculated.
 """
@@ -91,7 +91,9 @@ class ReportFilters(CamelModel):
     """
 
     month: MonthKey | None = Field(default=None, description="YYYY-MM; default: this month in your time zone.")
-    currency: CurrencyCode = Field(default="USD", description="Only accounts in this currency are counted.")
+    currency: CurrencyCode | None = Field(
+        default=None, description="Only accounts in this currency are counted. Default: your currency setting."
+    )
 
 
 class TrendFilters(CamelModel):
@@ -99,4 +101,4 @@ class TrendFilters(CamelModel):
 
     end_month: MonthKey | None = Field(default=None, description="Last month shown; default: this month.")
     months: int = Field(default=6, ge=1, le=24, description="How many months, 1-24.")
-    currency: CurrencyCode = Field(default="USD")
+    currency: CurrencyCode | None = Field(default=None, description="Default: your currency setting.")

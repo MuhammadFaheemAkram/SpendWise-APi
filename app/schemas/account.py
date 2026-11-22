@@ -30,7 +30,8 @@ class AccountCreate(CamelModel):
     type: AccountType = Field(examples=["BANK"])
     # ge=0: same rule as the Android form ("Balance cannot be negative").
     opening_balance: Money = Field(default=Decimal("0.00"), ge=0, examples=["3700.00"])
-    currency: CurrencyCode = Field(default="USD", examples=["USD"])
+    # Leave it out to use your default currency (GET /settings).
+    currency: CurrencyCode | None = Field(default=None, examples=["USD"])
 
 
 class AccountUpdate(CamelModel):

@@ -35,9 +35,10 @@ class ReportService:
 
     # ----------------------------------------------------------- endpoints
 
-    def monthly_report(self, month: date | None, currency: str) -> MonthlyReportResponse:
+    def monthly_report(self, month: date | None, currency: str | None) -> MonthlyReportResponse:
         month = self._month_or_current(month)
-        start, end = month_range(month, self.user.time_zone)
+        currency = currency or self.user.currency
+        start, end = self._range(month)
 
         totals = self.report_repository.totals(self.user.id, currency, start, end)
         by_category = self._category_spending(currency, start, end, totals.expenses)
@@ -64,9 +65,10 @@ class ReportService:
             highest_transaction=highest_response,
         )
 
-    def dashboard(self, month: date | None, currency: str) -> DashboardResponse:
+    def dashboard(self, month: date | None, currency: str | None) -> DashboardResponse:
         month = self._month_or_current(month)
-        start, end = month_range(month, self.user.time_zone)
+        currency = currency or self.user.currency
+        start, end = self._range(month)
 
         totals = self.report_repository.totals(self.user.id, currency, start, end)
         by_category = self._category_spending(currency, start, end, totals.expenses)
@@ -82,7 +84,10 @@ class ReportService:
         # the budget. Here only spending in budgeted categories counts.
         budget_limit = Decimal("0.00")
         budget_spent = Decimal("0.00")
-        for progress in self.budget_repository.list_progress(self.user.id, month, self.user.time_zone):
+        all_progress = self.budget_repository.list_progress(
+            self.user.id, month, self.user.time_zone, self.user.budget_start_day
+        )
+        for progress in all_progress:
             if progress.budget.currency != currency:
                 continue
             budget_limit = budget_limit + progress.budget.limit_amount
@@ -111,7 +116,7 @@ class ReportService:
             recent_transactions=recent_responses,
         )
 
-    def trend(self, end_month: date | None, months: int, currency: str) -> TrendResponse:
+    def trend(self, end_month: date | None, months: int, currency: str | None) -> TrendResponse:
         """
         Income and expenses for the last `months` months, oldest first.
 
@@ -122,15 +127,16 @@ class ReportService:
             response:  [Sep, Oct (all zeros), Nov]
         """
         last_month = self._month_or_current(end_month)
+        currency = currency or self.user.currency
 
         first_month = last_month
         for _ in range(months - 1):
             first_month = previous_month(first_month)
 
-        start, _ = month_range(first_month, self.user.time_zone)
-        _, end = month_range(last_month, self.user.time_zone)
+        start, _ = self._range(first_month)
+        _, end = self._range(last_month)
         buckets = self.report_repository.monthly_buckets(
-            self.user.id, currency, self.user.time_zone, start, end
+            self.user.id, currency, self.user.time_zone, self.user.budget_start_day, start, end
         )
 
         # Index the database rows by month, then walk every month in order.
@@ -157,8 +163,12 @@ class ReportService:
     def _month_or_current(self, month: date | None) -> date:
         """The requested month, or the current month IN THE USER'S TIME ZONE."""
         if month is None:
-            return current_month(self.user.time_zone)
+            return current_month(self.user.time_zone, self.user.budget_start_day)
         return month
+
+    def _range(self, month: date):
+        """[start, end) of the month (cycle), in the user's zone, from their start day."""
+        return month_range(month, self.user.time_zone, self.user.budget_start_day)
 
     def _category_spending(self, currency, start, end, total_expense: Decimal) -> list[CategorySpending]:
         """Spending per category, with each one's share of the total (0.25 = 25 %)."""

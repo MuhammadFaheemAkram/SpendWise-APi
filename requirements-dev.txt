@@ -1,0 +1,11 @@
+# ---------------------------------------------------------------------------
+# Everything for DEVELOPMENT = the runtime packages + testing tools.
+#     pip install -r requirements-dev.txt
+# The Docker image installs only requirements.txt (smaller, fewer packages
+# that could have security issues).
+# ---------------------------------------------------------------------------
+-r requirements.txt
+
+# Testing. FastAPI's TestClient is built on httpx.
+pytest==9.2.0
+httpx==0.28.1

@@ -99,7 +99,32 @@ class TransactionListResponse(CamelModel):
     offset: int
 
 
-class TransactionFilters(CamelModel):
+class TransactionMatchFilters(CamelModel):
+    """
+    WHICH transactions match (Phase 7 split this out of TransactionFilters).
+    Shared by the paged list (GET /transactions) and the CSV export
+    (GET /transactions/export.csv), so both always filter the same way.
+    See TransactionFilters below for the full description.
+    """
+
+    type: TransactionType | None = None
+    category_id: uuid.UUID | None = None
+    account_id: uuid.UUID | None = None
+    date_from: AwareDatetime | None = None
+    date_to: AwareDatetime | None = None
+    search: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=100)] = Field(
+        default=None, description="Case-insensitive text search in title and note."
+    )
+
+    @model_validator(mode="after")
+    def check_date_range(self) -> "TransactionMatchFilters":
+        """A model validator sees ALL fields at once, so it can compare two of them."""
+        if self.date_from is not None and self.date_to is not None and self.date_from >= self.date_to:
+            raise ValueError("dateFrom must be earlier than dateTo")
+        return self
+
+
+class TransactionFilters(TransactionMatchFilters):
     """
     Query parameters of GET /transactions, collected in ONE validated model:
 
@@ -115,23 +140,11 @@ class TransactionFilters(CamelModel):
     "November" is dateFrom=Nov 1 00:00, dateTo=Dec 1 00:00, with no gaps or
     overlaps between months and no "23:59:59.999" tricks. Remember to
     URL-encode a "+" in an offset as %2B (or use "Z" for UTC).
+
+    The matching fields (type ... search) and the date check are inherited
+    from TransactionMatchFilters; this class adds HOW to page through them.
     """
 
-    type: TransactionType | None = None
-    category_id: uuid.UUID | None = None
-    account_id: uuid.UUID | None = None
-    date_from: AwareDatetime | None = None
-    date_to: AwareDatetime | None = None
-    search: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=100)] = Field(
-        default=None, description="Case-insensitive text search in title and note."
-    )
     sort: TransactionSort = TransactionSort.NEWEST
     limit: int = Field(default=20, ge=1, le=100)
     offset: int = Field(default=0, ge=0)
-
-    @model_validator(mode="after")
-    def check_date_range(self) -> "TransactionFilters":
-        """A model validator sees ALL fields at once, so it can compare two of them."""
-        if self.date_from is not None and self.date_to is not None and self.date_from >= self.date_to:
-            raise ValueError("dateFrom must be earlier than dateTo")
-        return self

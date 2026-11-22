@@ -1,10 +1,10 @@
 """
 Report endpoints (under /api/v1, need login):
 
-    GET /reports/monthly?month=2026-11&currency=USD        one month in detail
+    GET /reports/monthly?month=2026-11&currency=EUR        one month in detail
     GET /reports/trend?months=6&endMonth=2026-11            income vs expense per month
 
-Months start at midnight in YOUR time zone (users.time_zone, PATCH /auth/me).
+Months start at midnight in YOUR time zone, on YOUR budget start day (GET/PATCH /settings).
 """
 
 from typing import Annotated

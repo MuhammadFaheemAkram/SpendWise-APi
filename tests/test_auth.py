@@ -60,9 +60,14 @@ def test_invalid_email_and_short_password_are_422(client):
     response = register(client, email="not-an-email", password="short")
 
     assert response.status_code == 422
-    invalid_fields = [error["loc"][-1] for error in response.json()["detail"]]
+    body = response.json()
+    assert body["code"] == "VALIDATION_ERROR"
+    invalid_fields = [error["field"] for error in body["errors"]]
     assert "email" in invalid_fields
     assert "password" in invalid_fields
+    # Phase 7: the error never echoes what was sent (FastAPI's default does,
+    # which would send the password back).
+    assert "short" not in response.text
 
 
 # --------------------------------------------------------------------- login
@@ -90,7 +95,11 @@ def test_wrong_password_and_unknown_email_get_the_same_401(client):
     assert wrong_password.status_code == 401
     assert unknown_email.status_code == 401
     # Same message, so the response doesn't reveal which emails are registered.
-    assert wrong_password.json() == unknown_email.json() == {"detail": "Incorrect email or password."}
+    # Same message AND code for both, so nobody can tell which emails exist.
+    # (The bodies aren't fully equal: each has its own requestId.)
+    for response in [wrong_password, unknown_email]:
+        assert response.json()["detail"] == "Incorrect email or password."
+        assert response.json()["code"] == "UNAUTHORIZED"
     assert wrong_password.headers["WWW-Authenticate"] == "Bearer"
 
 
@@ -174,4 +183,5 @@ def test_disabled_account_is_403(client):
     response = client.get(ME_URL, headers=headers)
 
     assert response.status_code == 403
-    assert response.json() == {"detail": "This account is disabled."}
+    assert response.json()["detail"] == "This account is disabled."
+    assert response.json()["code"] == "FORBIDDEN"

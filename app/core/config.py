@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     recurring_scheduler_enabled: bool = True
     recurring_interval_seconds: int = Field(default=3600, ge=10)
 
+    # Phase 7: logging. LOG_JSON=true for servers/Docker (one JSON object per
+    # line, for log tools); false for a readable terminal.
+    log_level: str = "INFO"
+    log_json: bool = False
+
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",

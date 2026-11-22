@@ -23,7 +23,12 @@ from app.api.routes import health
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.exceptions import register_exception_handlers
+from app.core.logging import setup_logging
+from app.core.middleware import request_context_middleware
 from app.core.scheduler import RecurringScheduler
+
+# Phase 7: configure logging FIRST, so everything below can log.
+setup_logging(settings.log_level, settings.log_json)
 
 
 # `async def` only because FastAPI's lifespan API is async; nothing here awaits.
@@ -46,5 +51,7 @@ app = FastAPI(
 )
 
 register_exception_handlers(app)
+# Phase 7: request id + one log line per request (app/core/middleware.py).
+app.middleware("http")(request_context_middleware)
 app.include_router(health.router)
 app.include_router(api_router, prefix=settings.api_v1_prefix)

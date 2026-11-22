@@ -42,7 +42,7 @@ class AccountService:
             name=data.name,
             type=data.type,
             opening_balance=data.opening_balance,
-            currency=data.currency,
+            currency=data.currency or self.user.currency,  # default: the user's setting
         )
         self.account_repository.add(account)
         self.db.commit()

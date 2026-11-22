@@ -29,7 +29,8 @@ class BudgetCreate(CamelModel):
     month: MonthKey = Field(examples=["2026-11"])
     # Same rule as the Android form: "Budget must be greater than zero".
     limit_amount: PositiveMoney = Field(examples=["600.00"])
-    currency: CurrencyCode = Field(default="USD", examples=["USD"])
+    # Leave it out to use your default currency (GET /settings).
+    currency: CurrencyCode | None = Field(default=None, examples=["USD"])
 
 
 class BudgetUpdate(CamelModel):

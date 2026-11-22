@@ -99,7 +99,7 @@ def test_invalid_fields_are_422(user_client, refs):
     )
 
     assert response.status_code == 422
-    invalid_fields = [error["loc"][-1] for error in response.json()["detail"]]
+    invalid_fields = [error["field"] for error in response.json()["errors"]]
     assert {"title", "amount", "occurredAt"} <= set(invalid_fields)
 
 
@@ -110,7 +110,8 @@ def test_type_must_match_category(user_client, refs):
     )
 
     assert response.status_code == 422
-    assert response.json() == {"detail": "An EXPENSE transaction can't use the INCOME category 'Salary'."}
+    assert response.json()["detail"] == "An EXPENSE transaction can't use the INCOME category 'Salary'."
+    assert response.json()["code"] == "BUSINESS_RULE"
 
 
 def test_unknown_category_or_account_is_422(user_client, refs):

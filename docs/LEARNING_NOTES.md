@@ -381,6 +381,68 @@ FOR UPDATE OF recurring_transactions SKIP LOCKED
 
 The first constraint said "`recurring_transaction_id` and `occurrence_date` are both set or both empty". But `ON DELETE SET NULL` empties only the foreign key column, so deleting a rule produced "id empty, date set" and PostgreSQL refused the delete. A test caught it. When you add a CHECK, walk through every `ON DELETE` path that touches those columns.
 
+## Which Settings Belong on the Server? (Phase 7)
+
+| Setting | Where | Why |
+| --- | --- | --- |
+| currency, budget start day, time zone | server | the server's calculations depend on them |
+| notifications on/off | server | the server will send the reminders |
+| dark mode | phone | a display choice; can differ between your phone and tablet |
+| "demo data initialized" | phone | describes that device's local database |
+
+Rule: store it on the server when the **server's behaviour** depends on it, or when it must **follow the user** to every device. Server defaults (`currency or self.user.currency`) mean clients can leave fields out.
+
+## Budget Start Day: Shifting Instead of Special Cases (Phase 7)
+
+- A "month" starting on the 25th is `[Nov 25, Dec 25)`, labelled "2026-11" (the month it starts in).
+- Allow 1-28 only: day 29-31 doesn't exist in every month, and "starts on Feb 30" has no good answer.
+- One trick handles both "which cycle is today?" and "GROUP BY cycle": **shift back by (start_day - 1) days, then take the month**. In SQL: `date_trunc('month', local_time - make_interval(days => start_day - 1))`.
+
+## Streaming Responses (Phase 7)
+
+- `StreamingResponse(generator)` sends each `yield`ed chunk as soon as it's produced. The client starts receiving before the server has finished, and the server never holds the whole file in memory.
+- Pair it with a **server-side cursor** (`execution_options(yield_per=500)`): PostgreSQL sends rows in batches instead of all at once. Constant memory for 50 or 500,000 rows.
+- Yield in **chunks** (here 200 rows), not per row (too many tiny writes) or all at once (that's not streaming).
+- The DB session must stay open until the stream ends. In FastAPI 0.163, a `yield` dependency closes **after** a streaming response finishes. This has changed between versions, so we checked it with an experiment.
+- Route order matters: `/transactions/export.csv` must be declared before `/transactions/{transaction_id}`, or the UUID route catches it (422).
+
+## CSV for Humans (Phase 7)
+
+- **CSV injection** (OWASP): a cell starting with `=`, `+`, `-`, `@`, tab or CR is run as a formula by Excel/Sheets. A transaction titled `=HYPERLINK(...)` could leak data or trick the user. Prefix such cells with `'`.
+- Start the file with a UTF-8 **BOM** (`\ufeff`), or Excel shows "CafÃ©" instead of "Café".
+- Dates in the user's time zone, money as plain decimal text; `Content-Disposition: attachment; filename="..."` makes it a download.
+
+## One Error Format (Phase 7)
+
+```json
+{"detail": "Budget ... was not found.", "code": "NOT_FOUND", "requestId": "5f2c...",
+ "errors": [{"field": "limitAmount", "location": "body", "message": "..."}]}
+```
+
+- `detail` for people, `code` for code (stable, unlike message text), `requestId` for support, `errors` only for validation.
+- Override **every** source of errors: your own (`AppError`), validation (`RequestValidationError`), the framework (`StarletteHTTPException`: unknown URL, wrong method), the database (`IntegrityError`), and crashes (`Exception`).
+- **Never echo input in errors**: FastAPI's default 422 includes the submitted value, so a failed register would send the password back.
+- **Never leak internals in a 500**: no traceback, SQL or paths for the client; the full traceback goes to the log, linked by the request id.
+
+## Logging and Request IDs (Phase 7)
+
+- Configure the **root** logger once (`setup_logging`); modules just use `logging.getLogger(__name__)`.
+- Middleware gives every request an id (or keeps the client's, if it looks like an id), puts it in a **ContextVar**, returns it in `X-Request-ID`, and logs one line: method, path, status, duration.
+- A `logging.Filter` copies the ContextVar onto every record, so **every** log line of that request carries the id, even from deep in a service.
+- Text logs locally, **JSON logs** in production: one object per line, searchable by field (`status=500`, `request_id=...`).
+- Don't log secrets or personal data: no Authorization header, no bodies, no query strings.
+- Validate client-supplied ids (`[A-Za-z0-9._-]{1,64}`), or someone can write fake lines into your logs ("log injection").
+
+## Docker and Compose (Phase 7)
+
+- **Image** = your app + Python + dependencies, built once (`Dockerfile`). **Container** = a running copy. **Compose** = several containers that work together (`docker-compose.yml`).
+- Copy `requirements.txt` and `pip install` **before** copying the code: Docker caches that slow layer until requirements change.
+- Run as a **non-root** user; keep secrets out of the image (`.dockerignore` excludes `.env`); configure with environment variables.
+- One image, several **roles**: `migrate` (runs once), `api` (HTTP), `worker` (background job). `depends_on` with `service_healthy` / `service_completed_successfully` orders the startup.
+- Inside Compose, other services are reached by **service name** (`db:5432`), not `localhost`.
+- Separate runtime and dev requirements, so the production image has no test tools.
+- The worker handles **SIGTERM** (what `docker stop` sends) to stop cleanly.
+
 ## Shell Gotchas Met Along The Way (Phase 1)
 
 - zsh does not split `$cmd` into words: `alembic $cmd` with `cmd="upgrade head"` fails.

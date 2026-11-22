@@ -1,5 +1,6 @@
 # ---------------------------------------------------------------------------
-# Pinned dependencies. Install with:  pip install -r requirements.txt
+# RUNTIME dependencies (what the server needs). Pinned.
+# On your machine install the dev set instead:  pip install -r requirements-dev.txt
 # ---------------------------------------------------------------------------
 
 # Web framework (+ uvicorn server, httpx, and the `fastapi` CLI).
@@ -28,6 +29,5 @@ pwdlib[argon2]==0.4.2
 PyJWT==2.15.1
 email-validator==2.4.0
 
-# Testing. FastAPI's TestClient is built on httpx.
-pytest==9.2.0
-httpx==0.28.1
+# Testing tools live in requirements-dev.txt (Phase 7), so the production
+# Docker image doesn't carry them.

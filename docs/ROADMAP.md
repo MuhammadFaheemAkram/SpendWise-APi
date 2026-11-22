@@ -26,6 +26,9 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | Derived values | Balances and budget `spent` calculated by SQL on every read, never stored | Always correct; the Android stored `spentAmount` goes stale |
 | Months | `DATE` (first day) in the database, `"YYYY-MM"` in JSON, boundaries in the user's time zone (`users.time_zone`, IANA name) | Sortable, comparable, matches the Android month key; a month starts at the user's local midnight |
 | Background jobs | In-process scheduler thread + cron script, both calling one idempotent `generate_due()` | Simple to read; safe with several servers (SKIP LOCKED + unique constraint) |
+| Errors | One JSON shape `{detail, code, requestId, errors?}` for every error, including framework errors and crashes | One parser in the app; `code` to switch on; `requestId` links a user report to the logs |
+| Logging | Root logger, request id from a ContextVar on every line, text locally / JSON in Docker | Readable while developing, searchable in production |
+| Deployment | One Docker image, run as `api`, `worker` and `migrate` services | Same build everywhere; web and background work scale and restart independently |
 | Reports | Aggregated in SQL (`GROUP BY`), one currency per report, empty months filled with zeros | One query instead of N; never mixes currencies; charts have no gaps |
 | Currencies | Never summed across currencies; a budget only counts spending in its own currency | 40 EUR + 100 USD is not 140 of anything |
 
@@ -39,8 +42,8 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | 4 | Budgets and account balances | Derived vs stored values, `SUM` + `LEFT JOIN` + `GROUP BY`, composite unique (user, month, category) and column order, CASCADE vs NO ACTION per relationship, months as `DATE` | ✅ Done |
 | 5 | Dashboard and reports | `GROUP BY` (category and calculated month), month bucketing in the user's time zone, one query instead of N, filling gaps, user time zone setting | ✅ Done |
 | 6 | Recurring transactions | Background scheduler (lifespan thread), idempotent generation (UNIQUE + ON CONFLICT DO NOTHING), FOR UPDATE SKIP LOCKED, anchor-based date maths, injected clock, SET NULL delete rule, partial index | ✅ Done |
-| 7 | Production basics | Per-user settings, CSV streaming export, consistent errors, logging, Docker Compose | Next |
-| 8 | Android integration | Retrofit + login, token storage and refresh, Decimal money in the app, Room's new role | |
+| 7 | Production basics | Per-user settings (which belong on the server), budget start day, streaming CSV + CSV injection, one error format, request IDs + JSON logs, Docker image + Compose (api / worker / migrate / db) | ✅ Done |
+| 8 | Android integration | Retrofit + login, token storage and refresh, Decimal money in the app, Room's new role | Next |
 
 ### Adjustments made during Phase 1
 

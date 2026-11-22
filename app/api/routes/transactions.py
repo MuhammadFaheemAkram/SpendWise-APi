@@ -3,6 +3,7 @@ Transaction endpoints (all under /api/v1, all need `Authorization: Bearer <token
 
     GET    /transactions          list: filters + search + sort + pagination
     POST   /transactions          create                         -> 201
+    GET    /transactions/export.csv   all matching rows as a CSV file (Phase 7, streamed)
     GET    /transactions/{id}     one transaction
     PATCH  /transactions/{id}     partial update
     DELETE /transactions/{id}     delete                         -> 204
@@ -19,12 +20,14 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Query, status
+from fastapi.responses import StreamingResponse
 
-from app.api.deps import TransactionServiceDep
+from app.api.deps import ClockDep, TransactionServiceDep
 from app.schemas import (
     TransactionCreate,
     TransactionFilters,
     TransactionListResponse,
+    TransactionMatchFilters,
     TransactionResponse,
     TransactionUpdate,
 )
@@ -54,6 +57,37 @@ def create_transaction(transaction_in: TransactionCreate, service: TransactionSe
     if the type doesn't match the category (e.g. an EXPENSE in "Salary").
     """
     return service.create_transaction(transaction_in)
+
+
+# Must come BEFORE "/{transaction_id}": FastAPI tries routes in order, and
+# "/{transaction_id}" would grab "export.csv" and answer 422 ("not a valid UUID").
+@router.get(
+    "/export.csv",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {}}, "description": "A CSV file, streamed."}},
+)
+def export_transactions(
+    filters: Annotated[TransactionMatchFilters, Query()],
+    service: TransactionServiceDep,
+    clock: ClockDep,
+):
+    """
+    Download ALL matching transactions as CSV (same filters as the list, no
+    paging), oldest first, dates in your time zone. Streamed: the file is
+    sent while it's being built, so even a huge history uses little memory.
+
+    The database session stays open until the last row is sent: in the
+    FastAPI version used here (0.163), a `yield` dependency (get_db) closes
+    AFTER a streaming response finishes. This has changed between FastAPI
+    versions, so it was checked with an experiment (and a test covers the export).
+    """
+    today = clock.now().strftime("%Y-%m-%d")
+    return StreamingResponse(
+        service.export_csv(filters),
+        media_type="text/csv; charset=utf-8",
+        # attachment = "download this", with a suggested file name.
+        headers={"Content-Disposition": f'attachment; filename="spendwise-transactions-{today}.csv"'},
+    )
 
 
 @router.get("/{transaction_id}", response_model=TransactionResponse)

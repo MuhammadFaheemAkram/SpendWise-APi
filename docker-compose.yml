@@ -1,0 +1,82 @@
+# ---------------------------------------------------------------------------
+# The whole system on one machine (Phase 7):
+#
+#   docker compose up --build        start everything
+#   docker compose logs -f api       follow the API logs (JSON lines)
+#   docker compose down              stop (the database volume is kept)
+#   docker compose down -v           stop AND delete the database
+#
+# Start order, enforced by depends_on:
+#   db (healthy) -> migrate (finished OK) -> api + worker
+#
+# Needs two values in the project's .env (Compose reads it for ${...}):
+#   POSTGRES_PASSWORD=...   JWT_SECRET_KEY=...   (see .env.example)
+#
+# API: http://127.0.0.1:8002/docs   (8002, so it can run next to `fastapi dev` on 8001)
+# Database from your Mac: localhost:5433 (5433, so it doesn't clash with Postgres.app on 5432)
+# ---------------------------------------------------------------------------
+
+# Settings shared by every container that runs our code. `x-` = a Compose
+# extension field: not a service, just a block reused below with <<: *app-env.
+x-app-env: &app-env
+  # Inside Compose, the database host is the SERVICE NAME "db", not localhost.
+  DATABASE_URL: postgresql+psycopg://spendwise:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/spendwise
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}
+  LOG_JSON: "true"
+  LOG_LEVEL: INFO
+
+services:
+  db:
+    # Same major version as Postgres.app on the development Mac.
+    image: postgres:18
+    environment:
+      POSTGRES_USER: spendwise
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: spendwise
+    volumes:
+      # A named volume: the data survives `docker compose down` and rebuilds.
+      # (postgres:18 images expect the volume at /var/lib/postgresql.)
+      - pgdata:/var/lib/postgresql
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spendwise -d spendwise"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *app-env
+      RECURRING_SCHEDULER_ENABLED: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: .
+    environment:
+      <<: *app-env
+      # The worker service runs the job; the API only answers requests.
+      RECURRING_SCHEDULER_ENABLED: "false"
+    ports:
+      - "8002:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["python", "-m", "scripts.run_worker"]
+    environment:
+      <<: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  pgdata:

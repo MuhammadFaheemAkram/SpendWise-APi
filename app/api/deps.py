@@ -35,6 +35,7 @@ from app.services import (
     CategoryService,
     RecurringService,
     ReportService,
+    SettingsService,
     TransactionService,
 )
 from app.core.clock import Clock, get_clock
@@ -117,6 +118,10 @@ def get_recurring_service(db: DbSession, user: CurrentUser, clock: ClockDep) -> 
     return RecurringService(db, user, clock)
 
 
+def get_settings_service(db: DbSession, user: CurrentUser) -> SettingsService:
+    return SettingsService(db, user)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]
 AccountServiceDep = Annotated[AccountService, Depends(get_account_service)]
@@ -124,3 +129,4 @@ TransactionServiceDep = Annotated[TransactionService, Depends(get_transaction_se
 BudgetServiceDep = Annotated[BudgetService, Depends(get_budget_service)]
 ReportServiceDep = Annotated[ReportService, Depends(get_report_service)]
 RecurringServiceDep = Annotated[RecurringService, Depends(get_recurring_service)]
+SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]

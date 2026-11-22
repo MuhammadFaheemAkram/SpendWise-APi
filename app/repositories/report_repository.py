@@ -165,7 +165,13 @@ class ReportRepository:
         return list(self.db.scalars(statement).all())
 
     def monthly_buckets(
-        self, user_id: uuid.UUID, currency: str, time_zone: str, start: datetime, end: datetime
+        self,
+        user_id: uuid.UUID,
+        currency: str,
+        time_zone: str,
+        start_day: int,
+        start: datetime,
+        end: datetime,
     ) -> list[MonthBucket]:
         """
         Income and expenses PER MONTH, in the user's time zone, in ONE query:
@@ -188,10 +194,19 @@ class ReportRepository:
         turns the moment into Karachi wall-clock time (Dec 1 01:00), and
         THEN date_trunc gives December. (Same as `occurred_at AT TIME ZONE 'Asia/Karachi'`.)
 
+        BUDGET START DAY (Phase 7): with start day 25, the cycle "2026-11" is
+        Nov 25 - Dec 24. Shift every local time BACK by 24 days before
+        date_trunc: Nov 25 -> Nov 1 (November), Nov 24 -> Oct 31 (October).
+        The same trick as current_month() in app/core/months.py:
+
+            date_trunc('month', timezone(zone, occurred_at) - make_interval(days => start_day - 1))
+
         Months with no transactions are simply missing here; the service
         fills them in with zeros.
         """
-        local_month = func.date_trunc("month", func.timezone(time_zone, Transaction.occurred_at))
+        local_time = func.timezone(time_zone, Transaction.occurred_at)
+        shifted = local_time - func.make_interval(0, 0, 0, start_day - 1)  # (years, months, weeks, days)
+        local_month = func.date_trunc("month", shifted)
         income = func.coalesce(
             func.sum(Transaction.amount).filter(Transaction.type == TransactionType.INCOME), ZERO
         )

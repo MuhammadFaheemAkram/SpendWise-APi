@@ -21,9 +21,23 @@ Dec 1 in Karachi wrongly counted towards November. Fixed here.
 Python's `zoneinfo` knows every zone's rules, including daylight saving time:
 New York's November starts at 04:00 UTC (summer time) and its December at
 05:00 UTC (winter time), and `month_range` gets both right.
+
+BUDGET START DAY (Phase 7)
+--------------------------
+Many people are paid on the 25th, so their "month" runs from the 25th to the
+24th. users.budget_start_day (1-28, default 1) moves the start of every month
+for budgets, the dashboard and reports. The month LABEL is the month the
+cycle starts in:
+
+    start day 25:  "2026-11"  =  [Nov 25 00:00, Dec 25 00:00)   (user's time zone)
+
+Why at most 28? Day 29, 30 or 31 doesn't exist in every month (no Feb 30),
+and "the cycle starts on a day that doesn't exist" has no good answer.
+Banking apps limit it the same way. With 1-28, every cycle is simply
+"day N of this month until day N of the next month".
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -88,28 +102,42 @@ def check_time_zone(name: str) -> str:
     return name
 
 
-def current_month(time_zone: str = "UTC") -> date:
+def current_month(time_zone: str = "UTC", start_day: int = 1, now: datetime | None = None) -> date:
     """
-    The first day of the month it is NOW for the user.
-    At 23:30 UTC on Nov 30 it is already December in Karachi.
+    The month (cycle) it is NOW for the user, as its label date(y, m, 1).
+
+      - At 23:30 UTC on Nov 30 it is already December in Karachi.
+      - With start day 25, on Nov 22 the cycle is still "2026-10"
+        (Oct 25 - Nov 25); from Nov 25 it is "2026-11".
+
+    Trick: step back (start_day - 1) days, then take that date's month.
+    Nov 22 - 24 days = Oct 29 -> October.  Nov 25 - 24 days = Nov 1 -> November.
+
+    `now` can be passed in (tests, or a Clock); default: the real time.
     """
-    now = datetime.now(ZoneInfo(time_zone))
-    return date(now.year, now.month, 1)
+    if now is None:
+        now = datetime.now(ZoneInfo(time_zone))
+    local_date = now.astimezone(ZoneInfo(time_zone)).date()
+    shifted = local_date - timedelta(days=start_day - 1)
+    return date(shifted.year, shifted.month, 1)
 
 
-def month_range(month: date, time_zone: str = "UTC") -> tuple[datetime, datetime]:
+def month_range(month: date, time_zone: str = "UTC", start_day: int = 1) -> tuple[datetime, datetime]:
     """
-    The half-open range [start, end) of one month in the user's time zone:
+    The half-open range [start, end) of one month (cycle) in the user's time zone:
 
         date(2026, 11, 1), "Asia/Karachi"
             -> (2026-11-01 00:00+05:00, 2026-12-01 00:00+05:00)
              = (2026-10-31 19:00Z,      2026-11-30 19:00Z)
 
+        date(2026, 11, 1), "UTC", start_day=25
+            -> (2026-11-25 00:00Z, 2026-12-25 00:00Z)
+
     Use as:  occurred_at >= start AND occurred_at < end
     (PostgreSQL compares the exact moments, whatever the offsets.)
     """
     zone = ZoneInfo(time_zone)
-    start = datetime(month.year, month.month, 1, tzinfo=zone)
+    start = datetime(month.year, month.month, start_day, tzinfo=zone)
     following = next_month(month)
-    end = datetime(following.year, following.month, 1, tzinfo=zone)
+    end = datetime(following.year, following.month, start_day, tzinfo=zone)
     return start, end

@@ -69,8 +69,8 @@ def test_invalid_values_return_422(user_client):
 
     assert response.status_code == 422
     invalid_fields = []
-    for error in response.json()["detail"]:
-        invalid_fields.append(error["loc"][-1])
+    for error in response.json()["errors"]:
+        invalid_fields.append(error["field"])
     assert "name" in invalid_fields
     assert "type" in invalid_fields
     assert "colorHex" in invalid_fields

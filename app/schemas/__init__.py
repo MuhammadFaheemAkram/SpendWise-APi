@@ -19,6 +19,7 @@ from app.schemas.transaction import (
     TransactionCreate,
     TransactionFilters,
     TransactionListResponse,
+    TransactionMatchFilters,
     TransactionResponse,
     TransactionUpdate,
 )
@@ -48,6 +49,7 @@ __all__ = [
     "TransactionCreate",
     "TransactionFilters",
     "TransactionListResponse",
+    "TransactionMatchFilters",
     "TransactionResponse",
     "TransactionUpdate",
     "TrendFilters",

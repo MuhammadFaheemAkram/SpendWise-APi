@@ -51,7 +51,12 @@ class BudgetRepository:
         self.db = db
 
     def list_progress(
-        self, user_id: uuid.UUID, month: date, time_zone: str, budget_id: uuid.UUID | None = None
+        self,
+        user_id: uuid.UUID,
+        month: date,
+        time_zone: str,
+        start_day: int = 1,
+        budget_id: uuid.UUID | None = None,
     ) -> list[BudgetProgress]:
         """
         The user's budgets for one month, each with its `spent` amount, in ONE query.
@@ -86,7 +91,8 @@ class BudgetRepository:
         transaction and filters them in Kotlin for every budget.
         """
         # Phase 5: the month starts at midnight where the USER lives, not in UTC.
-        start, end = month_range(month, time_zone)
+        # Phase 7: ... and on the user's budget start day (1 = calendar month).
+        start, end = month_range(month, time_zone, start_day)
 
         spent_per_category = (
             select(
