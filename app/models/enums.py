@@ -23,3 +23,24 @@ class AccountType(StrEnum):
     CASH = "CASH"
     BANK = "BANK"
     WALLET = "WALLET"
+
+
+class TransactionType(StrEnum):
+    """Money in or money out. Must match the type of the transaction's category."""
+
+    INCOME = "INCOME"
+    EXPENSE = "EXPENSE"
+
+
+class TransactionSort(StrEnum):
+    """
+    The ONLY sort orders the API accepts (same names as the Android app's
+    TransactionSortOption). Never put a client-supplied column name straight
+    into ORDER BY: a fixed list (a "whitelist") keeps clients from sorting by
+    columns they shouldn't see, and from injecting SQL.
+    """
+
+    NEWEST = "NEWEST"
+    OLDEST = "OLDEST"
+    HIGHEST_AMOUNT = "HIGHEST_AMOUNT"
+    LOWEST_AMOUNT = "LOWEST_AMOUNT"

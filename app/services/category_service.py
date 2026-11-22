@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError
 from app.models import Category, CategoryType, User
-from app.repositories import CategoryRepository
+from app.repositories import CategoryRepository, TransactionRepository
 from app.schemas import CategoryCreate, CategoryUpdate
 
 
@@ -30,6 +30,7 @@ class CategoryService:
         self.db = db
         self.user = user  # the logged-in user; every query is scoped to them
         self.category_repository = CategoryRepository(db)
+        self.transaction_repository = TransactionRepository(db)
 
     def list_categories(self, category_type: CategoryType | None) -> list[Category]:
         return self.category_repository.list_categories(self.user.id, category_type)
@@ -80,8 +81,19 @@ class CategoryService:
         return category
 
     def delete_category(self, category_id: uuid.UUID) -> None:
-        # Phase 3 adds a rule here: refuse (409) while transactions use the category.
         category = self.get_category(category_id)
+
+        # A category that transactions still use can't be deleted (409).
+        # The foreign key would refuse too, but this check gives a message
+        # the user can act on. (The FK remains the safety net, e.g. if a
+        # transaction is added between this check and the delete.)
+        used_by = self.transaction_repository.count_using_category(category.id)
+        if used_by > 0:
+            raise ConflictError(
+                f"Category '{category.name}' is used by {used_by} transaction(s). "
+                "Move or delete them first."
+            )
+
         self.category_repository.delete(category)
         self.db.commit()
 

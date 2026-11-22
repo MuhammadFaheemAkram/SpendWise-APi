@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError
 from app.models import Account, User
-from app.repositories import AccountRepository
+from app.repositories import AccountRepository, TransactionRepository
 from app.schemas import AccountCreate, AccountUpdate
 
 
@@ -18,6 +18,7 @@ class AccountService:
         self.db = db
         self.user = user
         self.account_repository = AccountRepository(db)
+        self.transaction_repository = TransactionRepository(db)
 
     def list_accounts(self) -> list[Account]:
         return self.account_repository.list_accounts(self.user.id)
@@ -51,6 +52,17 @@ class AccountService:
         if new_name is not None and new_name.lower() != account.name.lower():
             self._ensure_name_is_free(new_name)
 
+        # Transactions are always in their account's currency. Changing USD to
+        # EUR would silently turn "$84.20" into "€84.20" for every past
+        # transaction, so it's only allowed while the account is unused.
+        new_currency = changes.get("currency")
+        if new_currency is not None and new_currency != account.currency:
+            used_by = self.transaction_repository.count_using_account(account.id)
+            if used_by > 0:
+                raise ConflictError(
+                    f"Can't change the currency of '{account.name}': it has {used_by} transaction(s)."
+                )
+
         for field_name, new_value in changes.items():
             if new_value is None:
                 continue
@@ -61,8 +73,15 @@ class AccountService:
         return account
 
     def delete_account(self, account_id: uuid.UUID) -> None:
-        # Phase 3 adds a rule here: refuse (409) while transactions use the account.
         account = self.get_account(account_id)
+
+        used_by = self.transaction_repository.count_using_account(account.id)
+        if used_by > 0:
+            raise ConflictError(
+                f"Account '{account.name}' is used by {used_by} transaction(s). "
+                "Move or delete them first."
+            )
+
         self.account_repository.delete(account)
         self.db.commit()
 

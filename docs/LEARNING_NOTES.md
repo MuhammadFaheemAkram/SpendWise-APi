@@ -182,6 +182,45 @@ Autogenerate wrote `add_column(user_id, nullable=False)`, which fails with `NotN
 
 Use raw SQL (`op.execute`) for data steps; migrations shouldn't import app code that will change later. PostgreSQL runs DDL inside a transaction, so a failed migration rolls back completely.
 
+## Server-Side Filtering, Search, Sort and Pagination (Phase 3)
+
+- Filter in SQL, not in the app: the client downloads one page, PostgreSQL uses indexes, and all clients get identical rules.
+- Build the WHERE conditions **once** (`_conditions()`) and reuse them for the page query and the `count` query, so `total` always matches.
+- Query parameters can be a Pydantic model: `filters: Annotated[TransactionFilters, Query()]`. camelCase aliases become the URL names, and a `@model_validator(mode="after")` can compare fields (`dateFrom < dateTo`).
+- **Sort whitelist:** accept an enum (`NEWEST`, `OLDEST`, ...) and map it to ORDER BY. Never pass a client string into ORDER BY.
+- **Stable order:** always end ORDER BY with a unique column (`id`), or pages can repeat or skip rows.
+- **Half-open ranges** `[dateFrom, dateTo)`: from included, to excluded. "November" = `2026-11-01T00:00Z` to `2026-12-01T00:00Z`, with no gaps and no `23:59:59.999`.
+- **Escape LIKE wildcards:** `%` and `_` in user input must be escaped (`50%` → `50\%`), then `ilike(pattern, escape="\\")`.
+
+## Indexes (Phase 3)
+
+- PostgreSQL indexes primary keys and UNIQUE constraints automatically, but **not foreign keys**. Index them yourself (`index=True`), or "is this category used?" and deletes become slow full scans.
+- A **composite index** `(user_id, occurred_at)` serves `WHERE user_id = ? ORDER BY occurred_at DESC LIMIT 20` directly from the index, with no sort over all rows.
+
+## Foreign Key Delete Rules (Phase 3)
+
+| Rule | Effect | When checked | Used for |
+| --- | --- | --- | --- |
+| `CASCADE` | Delete the children too | n/a | `transactions.user_id`, `categories.user_id` |
+| `NO ACTION` (default) | Refuse while referenced | **End** of the statement | `transactions.category_id`, `.account_id` |
+| `RESTRICT` | Refuse while referenced | **Immediately** | Not used: it breaks deleting a user, because the user's categories are deleted before their transactions in the same cascade |
+
+The service checks first to give a readable 409 ("used by 3 transactions"); the foreign key is the safety net.
+
+## Validating IDs From the Client (Phase 3)
+
+Every id in a request body (`categoryId`, `accountId`) must be checked against the logged-in user, not only the id in the URL. Otherwise a user could attach their data to someone else's category. Not found or not yours in the body → **422**; in the URL → **404**. Valid but conflicting with current data → **409**.
+
+## Time Zones (Phase 3)
+
+- Store moments as `TIMESTAMPTZ` and require time zones in the API (`AwareDatetime`): a naive `2026-11-05T14:30:00` is ambiguous, so it gets 422.
+- PostgreSQL shows TIMESTAMPTZ in the **connection's** time zone, which defaults to the server machine's. Set `connect_args={"options": "-c timezone=UTC"}` so the API always answers in UTC (`...Z`); the app converts to local time for display.
+- In URLs, a `+` in an offset must be encoded as `%2B` (a raw `+` means a space), or just use `Z`.
+
+## Pydantic Gotcha: Optional Constrained Types (Phase 3)
+
+`Annotated[str | None, StringConstraints(max_length=500)]` applies the constraint to `None` too, and crashes. Constrain the `str` first, then make it optional: `Annotated[str, StringConstraints(...)] | None`.
+
 ## Shell Gotchas Met Along The Way (Phase 1)
 
 - zsh does not split `$cmd` into words: `alembic $cmd` with `cmd="upgrade head"` fails.

@@ -16,6 +16,7 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 if TYPE_CHECKING:
     from app.models.account import Account
     from app.models.category import Category
+    from app.models.transaction import Transaction
 
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -43,6 +44,9 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         back_populates="user", passive_deletes=True, lazy="raise"
     )
     accounts: Mapped[list["Account"]] = relationship(
+        back_populates="user", passive_deletes=True, lazy="raise"
+    )
+    transactions: Mapped[list["Transaction"]] = relationship(
         back_populates="user", passive_deletes=True, lazy="raise"
     )
 

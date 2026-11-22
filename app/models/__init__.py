@@ -8,7 +8,18 @@ Import every model here so that:
 from app.models.account import Account
 from app.models.base import Base
 from app.models.category import Category
-from app.models.enums import AccountType, CategoryType
+from app.models.enums import AccountType, CategoryType, TransactionSort, TransactionType
+from app.models.transaction import Transaction
 from app.models.user import User
 
-__all__ = ["Account", "AccountType", "Base", "Category", "CategoryType", "User"]
+__all__ = [
+    "Account",
+    "AccountType",
+    "Base",
+    "Category",
+    "CategoryType",
+    "Transaction",
+    "TransactionSort",
+    "TransactionType",
+    "User",
+]

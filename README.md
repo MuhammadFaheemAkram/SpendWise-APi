@@ -9,9 +9,10 @@ It is a learning project, built phase by phase:
 | [docs/ROADMAP.md](docs/ROADMAP.md) | The 8-phase plan, technical decisions, progress |
 | [docs/PHASE_1_SUMMARY.md](docs/PHASE_1_SUMMARY.md) | What Phase 1 built and taught |
 | [docs/PHASE_2_SUMMARY.md](docs/PHASE_2_SUMMARY.md) | Users, login (JWT), ownership, the expand/backfill/contract migration |
+| [docs/PHASE_3_SUMMARY.md](docs/PHASE_3_SUMMARY.md) | Transactions, filters/search/sort/pagination, foreign key delete rules, UTC times |
 | [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md) | All concepts so far (sync vs async, pool sizing, money, UUIDs, enums, ...) |
 
-**Current state: Phase 2.** Users register and log in (JWT). Categories and accounts belong to a user, and each user only sees their own.
+**Current state: Phase 3.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Everything belongs to a user, and each user only sees their own data.
 
 ---
 
@@ -35,13 +36,13 @@ spendwise-api/
 ├── app/
 │   ├── main.py                 ← FastAPI app (start here)
 │   ├── core/                   ← config, database (pool sizing), errors, security (hashing + JWT)
-│   ├── models/                 ← tables: base (UUID + timestamps), enums, user, category, account
+│   ├── models/                 ← tables: base (UUID + timestamps), enums, user, category, account, transaction
 │   ├── schemas/                ← JSON shapes + reusable types (Name, Money, CurrencyCode ...)
 │   ├── repositories/           ← SQL queries
 │   ├── services/               ← business rules, commit
 │   └── api/                    ← deps (DI) + routes
 ├── alembic/                    ← migrations
-├── scripts/seed_demo_user.py   ← demo user + its starter data
+├── scripts/seed_demo_user.py   ← demo user + categories, accounts, 5 transactions
 ├── tests/                      ← tests
 └── docs/                       ← roadmap, phase summaries, learning notes
 ```
@@ -96,7 +97,7 @@ Postgres.app may not start automatically after a reboot. If `/health` reports `"
 
 Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-explorer-api on 8000.
 
-## API (Phase 2)
+## API (Phase 3)
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -106,14 +107,17 @@ Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-ex
 | GET | `/api/v1/auth/me` | The logged-in user |
 | GET | `/api/v1/categories?type=INCOME\|EXPENSE` | Sorted by type, then name |
 | POST | `/api/v1/categories` | 201 · 409 duplicate name for that type · 422 invalid |
-| GET · PATCH · DELETE | `/api/v1/categories/{id}` | `type` cannot be changed |
+| GET · PATCH · DELETE | `/api/v1/categories/{id}` | `type` cannot be changed · DELETE 409 while used by transactions |
 | GET | `/api/v1/accounts` | Sorted by name |
 | POST | `/api/v1/accounts` | 201 · 409 duplicate name · 422 negative/invalid money |
-| GET · PATCH · DELETE | `/api/v1/accounts/{id}` | |
+| GET · PATCH · DELETE | `/api/v1/accounts/{id}` | DELETE 409 while used · currency locked once used |
+| GET | `/api/v1/transactions` | `?type=&categoryId=&accountId=&dateFrom=&dateTo=&search=&sort=&limit=&offset=` → `{items, total, limit, offset}` |
+| POST | `/api/v1/transactions` | 201 · 422 if the category/account isn't yours or the type doesn't match the category |
+| GET · PATCH · DELETE | `/api/v1/transactions/{id}` | |
 
 Everything except `/health`, `register` and `login` needs `Authorization: Bearer <access_token>` (401 without it). You only ever see your own data; another user's item answers 404.
 
-Money is always a **string** in JSON: `"openingBalance": "3700.00"`. IDs are UUIDs.
+Money is always a **string** in JSON: `"openingBalance": "3700.00"`. IDs are UUIDs. Times are ISO 8601 with a time zone; the API always answers in UTC (`2026-11-05T12:00:00Z`).
 
 Why is login form data and not JSON (and is that less or more secure)? See [Why Login Uses Form Data](docs/LEARNING_NOTES.md#why-login-uses-form-data-not-json-phase-2). Short answer: it's the OAuth2 standard; security comes from HTTPS, not the body format.
 
@@ -131,7 +135,7 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
   -d '{"name": "Savings", "type": "BANK", "openingBalance": "1500.50", "currency": "usd"}'
 ```
 
-## Suggested reading order (Phase 2)
+## Suggested reading order (Phase 3)
 
 1. `app/core/database.py`: engine, session, and the connection-pool sizing lesson
 2. `app/models/base.py`, `enums.py`, `category.py`, `account.py`
@@ -142,4 +146,6 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
 7. Phase 2: `app/core/security.py` → `app/api/deps.py` (`get_current_user`) → `app/services/auth_service.py` → `app/api/routes/auth.py`
 8. `alembic/versions/*_add_users_and_ownership.py`: the expand / backfill / contract migration
 9. `tests/test_auth.py` and `tests/test_ownership.py`
-10. `docs/PHASE_2_SUMMARY.md` and `docs/LEARNING_NOTES.md`
+10. Phase 3: `app/models/transaction.py` → `app/schemas/transaction.py` (`TransactionFilters`) → `app/repositories/transaction_repository.py` → `app/services/transaction_service.py`
+11. `tests/test_transactions.py`
+12. `docs/PHASE_2_SUMMARY.md`, `docs/PHASE_3_SUMMARY.md` and `docs/LEARNING_NOTES.md`

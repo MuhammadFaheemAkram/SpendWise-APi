@@ -27,7 +27,7 @@ Session ~ one `withTransaction { }` block.
 
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
@@ -45,14 +45,29 @@ from app.core.config import settings
 # never waits for a connection. pool_timeout=10 makes any misconfiguration fail fast.
 #
 # pool_pre_ping=True: check a pooled connection is still alive before using it.
-engine = create_engine(
-    settings.database_url,
-    echo=settings.sql_echo,
-    pool_pre_ping=True,
-    pool_size=settings.db_pool_size,
-    max_overflow=settings.db_max_overflow,
-    pool_timeout=10,
-)
+#
+# TIME ZONE = UTC (a bug found by a Phase 3 test)
+# -----------------------------------------------
+# A TIMESTAMPTZ is stored as one exact moment, but PostgreSQL DISPLAYS it in
+# the connection's time zone, which defaults to the server machine's zone.
+# A transaction saved as 12:00Z came back as 17:00+05:00 on a Mac in Pakistan:
+# the same moment, but the API output depended on where the server runs.
+# "options=-c timezone=UTC" makes every connection talk UTC, so the API always
+# answers in UTC ("...Z"), and the app converts to the user's local time.
+def create_db_engine(database_url: str) -> Engine:
+    """Engine factory shared by the app and the tests, so both behave the same."""
+    return create_engine(
+        database_url,
+        echo=settings.sql_echo,
+        pool_pre_ping=True,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_timeout=10,
+        connect_args={"options": "-c timezone=UTC"},
+    )
+
+
+engine = create_db_engine(settings.database_url)
 
 # autoflush=False      -> SQL is sent only when WE call flush()/commit().
 # expire_on_commit=False -> objects keep their values after commit(), so we

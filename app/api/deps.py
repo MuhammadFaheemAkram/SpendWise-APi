@@ -28,7 +28,7 @@ from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import InvalidTokenError, decode_access_token
 from app.models import User
 from app.repositories import UserRepository
-from app.services import AccountService, AuthService, CategoryService
+from app.services import AccountService, AuthService, CategoryService, TransactionService
 
 # "A SQLAlchemy Session, created by get_db()".
 DbSession = Annotated[Session, Depends(get_db)]
@@ -87,6 +87,11 @@ def get_account_service(db: DbSession, user: CurrentUser) -> AccountService:
     return AccountService(db, user)
 
 
+def get_transaction_service(db: DbSession, user: CurrentUser) -> TransactionService:
+    return TransactionService(db, user)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]
 AccountServiceDep = Annotated[AccountService, Depends(get_account_service)]
+TransactionServiceDep = Annotated[TransactionService, Depends(get_transaction_service)]

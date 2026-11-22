@@ -52,6 +52,17 @@ class ForbiddenError(AppError):
     status_code = status.HTTP_403_FORBIDDEN
 
 
+class BusinessRuleError(AppError):
+    """
+    422: the JSON is well-formed, but breaks a business rule that needs the
+    database to check - e.g. "an EXPENSE can't use the INCOME category Salary"
+    or "that account doesn't exist". (Pydantic handles simple field rules;
+    these are rules across several rows/tables.)
+    """
+
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 class NotFoundError(AppError):
     """The requested item does not exist -> 404."""
 
