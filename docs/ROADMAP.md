@@ -45,7 +45,7 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | 6 | Recurring transactions | Background scheduler (lifespan thread), idempotent generation (UNIQUE + ON CONFLICT DO NOTHING), FOR UPDATE SKIP LOCKED, anchor-based date maths, injected clock, SET NULL delete rule, partial index | ✅ Done |
 | 7 | Production basics | Per-user settings (which belong on the server), budget start day, streaming CSV + CSV injection, one error format, request IDs + JSON logs, Docker image + Compose (api / worker / migrate / db) | ✅ Done |
 | 8A | Android integration, part 1 | Refresh tokens (rotation, reuse detection, logout); in the app: Retrofit, login, encrypted token storage, silent refresh with an OkHttp Authenticator, the API's error format, BigDecimal money, Room as a cache; categories, accounts, transactions from the server | ✅ Done |
-| 8B | Android integration, part 2 | Budgets, recurring transactions, dashboard and reports from the server; settings sync; remove the app's local maths | Next |
+| 8B | Android integration, part 2 | Budgets, recurring transactions, dashboard and reports from the server; settings sync; remove the app's local maths; cached server answers for offline reading; a data version for refreshing; contract tests | ✅ Done |
 
 ### Adjustments made during Phase 1
 
@@ -54,3 +54,10 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 **"In use" delete rule moved.**
 
 The plan listed "refuse to delete a category/account that is in use (409)" under Phase 1. There is nothing that can use them until transactions exist, so that rule moves to **Phase 3**, where it can be tested for real. Phase 1 covers 409 for duplicate names instead.
+
+## The plan is complete
+
+All 8 phases are done: the SpendWise Android app now runs on this API. Possible next steps:
+- **Here:** refresh-token cleanup job, login rate limiting, an "offline / last updated" hint in the app, CI (tests + Docker build), deployment.
+- **Next project** (as planned in "Why SpendWise"): Evently, with **async** FastAPI (`async def` + `AsyncSession`), as decided in Phase 1.
+

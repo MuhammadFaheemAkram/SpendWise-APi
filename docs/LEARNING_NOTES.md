@@ -468,6 +468,17 @@ Rule: store it on the server when the **server's behaviour** depends on it, or w
 - **Room's new role:** a cache of the server, not the source of truth. That means no foreign keys, destructive migrations are fine, refresh = replace all, and it's wiped on login/logout (privacy between users).
 - **Never log secrets:** debug HTTP logs redact passwords and tokens.
 
+## Server-Calculated Screens on a Phone (Phase 8B)
+
+- **Move the maths, keep the screen:** the app's dashboard, report, budget progress and balances now come from `GET /dashboard`, `/reports/monthly`, `/budgets`, `/accounts`. The phone no longer downloads every transaction to add them up.
+- **Cache the answer, not the inputs:** the last response per month is stored as JSON (`api_snapshots`, key `dashboard:2026-11`), so the screen still works offline, like an HTTP cache. Re-creating the server's SQL in SQLite would mean two implementations of every rule.
+- **Invalidate on write:** server-calculated numbers go stale when data changes elsewhere. Every successful write bumps a version counter; screens refresh on `combine(month, version)`. (Alternatives: push notifications or WebSockets from the server, or ETags plus conditional requests.)
+- **PATCH only what the user changed:** the app's recurring-rule edit no longer sends dates, so the server keeps the schedule. The old app recomputed `nextRunDate` on every edit.
+
+## Contract Tests With Recorded Responses (Phase 8B)
+
+Record real responses from the API (`src/test/resources/api/*.json` in the app) and decode them in the client's unit tests with the client's real JSON settings. If the API renames `netBalance`, a fast unit test fails, instead of a screen showing $0.00. Re-record when the API changes on purpose. (A step further: consumer-driven contract testing tools such as Pact.)
+
 ## Shell Gotchas Met Along The Way (Phase 1)
 
 - zsh does not split `$cmd` into words: `alembic $cmd` with `cmd="upgrade head"` fails.
@@ -475,3 +486,4 @@ Rule: store it on the server when the **server's behaviour** depends on it, or w
 - In zsh, quote globs passed to tools: `grep --include='*.py'`.
 - `pytest | tail` hides pytest's exit code: check `${pipestatus[1]}` (zsh) or run pytest on its own before committing. (Phase 2)
 - macOS `sed` has no `\|` alternation in basic regex. Use `sed -E` or Python. (Phase 2)
+- In zsh, `path` is tied to `$PATH`: `for ...; do path=...` wipes the command search path, and `curl`, `wc` etc. "disappear". Same family as `GID`. Use another name (`endpoint`). (Phase 8B)

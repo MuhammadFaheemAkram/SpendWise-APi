@@ -15,9 +15,10 @@ It is a learning project, built phase by phase:
 | [docs/PHASE_6_SUMMARY.md](docs/PHASE_6_SUMMARY.md) | Recurring transactions: background job, idempotency, SKIP LOCKED, date edge cases, fake clock |
 | [docs/PHASE_7_SUMMARY.md](docs/PHASE_7_SUMMARY.md) | Production basics: settings, streaming CSV export, one error format, logging + request IDs, Docker |
 | [docs/PHASE_8A_SUMMARY.md](docs/PHASE_8A_SUMMARY.md) | Refresh tokens + the Android app on the real API (login, silent refresh, BigDecimal, Room as a cache) |
+| [docs/PHASE_8B_SUMMARY.md](docs/PHASE_8B_SUMMARY.md) | The app's dashboard, reports, budgets, balances, recurring rules and settings now come from this API |
 | [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md) | All concepts so far (sync vs async, pool sizing, money, UUIDs, enums, ...) |
 
-**Current state: Phase 8A.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. A dashboard, a monthly report and an income-vs-expense trend are aggregated in SQL, with months in each user's own time zone. Recurring rules (rent, subscriptions) create real transactions on schedule through a background job. The Android app now logs in and uses the API for categories, accounts and transactions, with refresh tokens keeping it logged in. Production basics: per-user settings (currency, budget start day, time zone), a streaming CSV export, one consistent error format, request-ID logging, and Docker Compose. Everything belongs to a user, and each user only sees their own data.
+**Current state: all 8 phases done.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. A dashboard, a monthly report and an income-vs-expense trend are aggregated in SQL, with months in each user's own time zone. Recurring rules (rent, subscriptions) create real transactions on schedule through a background job. The Android app now runs entirely on this API (login with refresh tokens; all its data; the dashboard, reports, budgets and balances calculated here). Production basics: per-user settings (currency, budget start day, time zone), a streaming CSV export, one consistent error format, request-ID logging, and Docker Compose. Everything belongs to a user, and each user only sees their own data.
 
 ---
 
@@ -111,7 +112,7 @@ Postgres.app may not start automatically after a reboot. If `/health` reports `"
 
 Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-explorer-api on 8000.
 
-## API (Phase 8A)
+## API (Phase 8)
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -165,7 +166,7 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
   -d '{"name": "Savings", "type": "BANK", "openingBalance": "1500.50", "currency": "usd"}'
 ```
 
-## Suggested reading order (Phase 8A)
+## Suggested reading order (all phases)
 
 1. `app/core/database.py`: engine, session, and the connection-pool sizing lesson
 2. `app/models/base.py`, `enums.py`, `category.py`, `account.py`
