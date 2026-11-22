@@ -221,6 +221,84 @@ Every id in a request body (`categoryId`, `accountId`) must be checked against t
 
 `Annotated[str | None, StringConstraints(max_length=500)]` applies the constraint to `None` too, and crashes. Constrain the `str` first, then make it optional: `Annotated[str, StringConstraints(...)] | None`.
 
+## Stored vs Derived Values (Phase 4)
+
+- **Store** what the user decides (opening balance, budget limit). **Derive** whatever can be calculated from other data (current balance, amount spent).
+- A stored copy of derived data must be updated on *every* change to the data it comes from: add, edit, delete, and moving a transaction to another account or category. Miss one path and it's wrong forever. The Android `BudgetEntity.spentAmount` is exactly that bug: nothing updates it.
+- Deriving costs a query per read, but PostgreSQL sums thousands of rows in milliseconds with the right index. Store a derived value only when measurements show the query is too slow, and then keep it correct with a database trigger or a single code path.
+
+## Aggregation: SUM + LEFT JOIN + GROUP BY (Phase 4)
+
+```sql
+SELECT accounts.*,
+       COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'INCOME'),  0.00) AS income,
+       COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'EXPENSE'), 0.00) AS expenses
+FROM accounts LEFT OUTER JOIN transactions t ON t.account_id = accounts.id
+WHERE accounts.user_id = ?
+GROUP BY accounts.id
+```
+
+| Piece | Why |
+| --- | --- |
+| `LEFT OUTER JOIN` | Keeps rows with no matches (a new account with no transactions). An inner `JOIN` would drop them. |
+| `GROUP BY accounts.id` | One result row per account. Grouping by the primary key lets you select all of that table's columns. |
+| `SUM(...) FILTER (WHERE ...)` | Several conditional sums in one pass (PostgreSQL). Elsewhere: `SUM(CASE WHEN ... THEN amount END)`. |
+| `COALESCE(x, 0.00)` | `SUM` over zero rows is `NULL`, not 0. Use `0.00`, not `0`, so the JSON says `"0.00"`. |
+
+SQLAlchemy: `func.coalesce(func.sum(Transaction.amount).filter(Transaction.type == ...), Decimal("0.00"))` and `.outerjoin(...)`, `.group_by(...)`.
+
+**Subquery first, then join** (budgets): sum the spending per category in a subquery (`.subquery()`), then `LEFT JOIN` the budgets to it. Each step answers one question and can be tested on its own in psql.
+
+## Multi-Currency Rule (Phase 4)
+
+Never add amounts in different currencies: 40 EUR + 100 USD is not 140 of anything. A budget has a currency, and only EXPENSE transactions in accounts with **that** currency count as spent. (Converting with exchange rates is a separate feature, with its own rate table and dates.)
+
+## Composite Unique Constraints and Column Order (Phase 4)
+
+`UniqueConstraint("user_id", "month", "category_id")` means "one budget per category per month, per user". PostgreSQL enforces it with an index, and an index can serve any query that filters on its **leading** columns:
+
+- `(user_id, month, category_id)` serves `WHERE user_id = ? AND month = ?` (the budget list) ✅
+- `(user_id, category_id, month)` would not, because `month` comes after `category_id` ❌
+
+Same uniqueness either way, so pick the order that also speeds up your most common query.
+
+## Months as Dates, and Custom Pydantic Types (Phase 4)
+
+- Store a month as a `DATE` (the first day) plus `CHECK (EXTRACT(DAY FROM month) = 1)`, not as text `"2026-11"`. Dates sort, compare and do arithmetic correctly.
+- The API still speaks `"2026-11"`. One `Annotated` type does the translation: `BeforeValidator` (text → date on input), `PlainSerializer(..., when_used="json")` (date → text in JSON output), `WithJsonSchema` (Swagger shows a `YYYY-MM` string).
+- **Gotcha:** without `when_used="json"`, `model_dump()` also returns the string, and SQL then compares a `DATE` with text: `operator does not exist: date = character varying`.
+- Month ranges reuse Phase 3's half-open rule: `[Nov 1 00:00, Dec 1 00:00)`. December rolls over to January (`next_month()`, tested).
+- Phase 4 uses UTC midnight. A user in Karachi (UTC+5) spending at 01:00 on Dec 1 is still "November" in UTC. Phase 5 fixes this with the user's time zone.
+
+## CASCADE or NO ACTION? Decide Per Relationship (Phase 4)
+
+| Child → parent | Rule | Reason |
+| --- | --- | --- |
+| `transactions.category_id` | NO ACTION → 409 | Financial **history** must never vanish as a side effect |
+| `budgets.category_id` | CASCADE | A budget is a **plan** for its category; without the category it means nothing |
+
+Ask: "If the parent is deleted, is the child worthless (CASCADE), or valuable and needs a decision from the user (block it, 409)?"
+
+## SQLAlchemy Gotcha: The Identity Map (Phase 4)
+
+A session keeps **one Python object per row**. When a later query returns that row, you get the same object back, with its in-memory values, not the database's. So after `limit_amount = Decimal("200")` and `commit()`, a query still returned `Decimal("200")` and the JSON said `"200"`, not the stored `NUMERIC(12,2)` value `"200.00"`.
+
+Fix: `db.refresh(obj)` after `commit()` re-reads the row (stored values, new `updated_at`). With `expire_on_commit=False` (our setting), SQLAlchemy never does this for you.
+
+## Circular Imports and `TYPE_CHECKING` (Phase 4)
+
+`app.repositories` imports `app.schemas` (for `TransactionFilters`), so `app.schemas` can't import `app.repositories` back, or one package is half-loaded when the other needs it. When a schema only needs a class for a **type hint**:
+
+```python
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:            # True for the editor / type checker, False when the app runs
+    from app.repositories import BudgetProgress
+
+def from_progress(cls, item: "BudgetProgress"): ...   # hint in quotes
+```
+
+Kotlin has no such problem, because its compiler sees all files at once. Python runs imports top to bottom, at runtime.
+
 ## Shell Gotchas Met Along The Way (Phase 1)
 
 - zsh does not split `$cmd` into words: `alembic $cmd` with `cmd="upgrade head"` fails.

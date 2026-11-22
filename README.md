@@ -10,9 +10,10 @@ It is a learning project, built phase by phase:
 | [docs/PHASE_1_SUMMARY.md](docs/PHASE_1_SUMMARY.md) | What Phase 1 built and taught |
 | [docs/PHASE_2_SUMMARY.md](docs/PHASE_2_SUMMARY.md) | Users, login (JWT), ownership, the expand/backfill/contract migration |
 | [docs/PHASE_3_SUMMARY.md](docs/PHASE_3_SUMMARY.md) | Transactions, filters/search/sort/pagination, foreign key delete rules, UTC times |
+| [docs/PHASE_4_SUMMARY.md](docs/PHASE_4_SUMMARY.md) | Budgets and live account balances: derived values, SUM + LEFT JOIN + GROUP BY |
 | [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md) | All concepts so far (sync vs async, pool sizing, money, UUIDs, enums, ...) |
 
-**Current state: Phase 3.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Everything belongs to a user, and each user only sees their own data.
+**Current state: Phase 4.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. Everything belongs to a user, and each user only sees their own data.
 
 ---
 
@@ -35,14 +36,14 @@ This project is **synchronous** on purpose (simpler while learning). Sync endpoi
 spendwise-api/
 ├── app/
 │   ├── main.py                 ← FastAPI app (start here)
-│   ├── core/                   ← config, database (pool sizing), errors, security (hashing + JWT)
-│   ├── models/                 ← tables: base (UUID + timestamps), enums, user, category, account, transaction
-│   ├── schemas/                ← JSON shapes + reusable types (Name, Money, CurrencyCode ...)
+│   ├── core/                   ← config, database (pool sizing), errors, security (hashing + JWT), months
+│   ├── models/                 ← tables: base (UUID + timestamps), enums, user, category, account, transaction, budget
+│   ├── schemas/                ← JSON shapes + reusable types (Name, Money, CurrencyCode, MonthKey ...)
 │   ├── repositories/           ← SQL queries
 │   ├── services/               ← business rules, commit
 │   └── api/                    ← deps (DI) + routes
 ├── alembic/                    ← migrations
-├── scripts/seed_demo_user.py   ← demo user + categories, accounts, 5 transactions
+├── scripts/seed_demo_user.py   ← demo user + categories, accounts, 5 transactions, 4 budgets
 ├── tests/                      ← tests
 └── docs/                       ← roadmap, phase summaries, learning notes
 ```
@@ -97,7 +98,7 @@ Postgres.app may not start automatically after a reboot. If `/health` reports `"
 
 Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-explorer-api on 8000.
 
-## API (Phase 3)
+## API (Phase 4)
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -107,17 +108,20 @@ Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-ex
 | GET | `/api/v1/auth/me` | The logged-in user |
 | GET | `/api/v1/categories?type=INCOME\|EXPENSE` | Sorted by type, then name |
 | POST | `/api/v1/categories` | 201 · 409 duplicate name for that type · 422 invalid |
-| GET · PATCH · DELETE | `/api/v1/categories/{id}` | `type` cannot be changed · DELETE 409 while used by transactions |
-| GET | `/api/v1/accounts` | Sorted by name |
+| GET · PATCH · DELETE | `/api/v1/categories/{id}` | `type` cannot be changed · DELETE 409 while used by transactions (its budgets are deleted with it) |
+| GET | `/api/v1/accounts` | Sorted by name; each with live `income`, `expenses`, `balance` |
 | POST | `/api/v1/accounts` | 201 · 409 duplicate name · 422 negative/invalid money |
 | GET · PATCH · DELETE | `/api/v1/accounts/{id}` | DELETE 409 while used · currency locked once used |
 | GET | `/api/v1/transactions` | `?type=&categoryId=&accountId=&dateFrom=&dateTo=&search=&sort=&limit=&offset=` → `{items, total, limit, offset}` |
 | POST | `/api/v1/transactions` | 201 · 422 if the category/account isn't yours or the type doesn't match the category |
 | GET · PATCH · DELETE | `/api/v1/transactions/{id}` | |
+| GET | `/api/v1/budgets?month=2026-11` | That month's budgets, most used first, with live `spent`, `remaining`, `progress`, `isOverBudget` |
+| POST | `/api/v1/budgets` | 201 · 409 category already has a budget that month · 422 not your / not an EXPENSE category |
+| GET · PATCH · DELETE | `/api/v1/budgets/{id}` | |
 
 Everything except `/health`, `register` and `login` needs `Authorization: Bearer <access_token>` (401 without it). You only ever see your own data; another user's item answers 404.
 
-Money is always a **string** in JSON: `"openingBalance": "3700.00"`. IDs are UUIDs. Times are ISO 8601 with a time zone; the API always answers in UTC (`2026-11-05T12:00:00Z`).
+Money is always a **string** in JSON: `"openingBalance": "3700.00"`. IDs are UUIDs. Times are ISO 8601 with a time zone; the API always answers in UTC (`2026-11-05T12:00:00Z`). Months are `"YYYY-MM"` (`"2026-11"`).
 
 Why is login form data and not JSON (and is that less or more secure)? See [Why Login Uses Form Data](docs/LEARNING_NOTES.md#why-login-uses-form-data-not-json-phase-2). Short answer: it's the OAuth2 standard; security comes from HTTPS, not the body format.
 
@@ -135,7 +139,7 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
   -d '{"name": "Savings", "type": "BANK", "openingBalance": "1500.50", "currency": "usd"}'
 ```
 
-## Suggested reading order (Phase 3)
+## Suggested reading order (Phase 4)
 
 1. `app/core/database.py`: engine, session, and the connection-pool sizing lesson
 2. `app/models/base.py`, `enums.py`, `category.py`, `account.py`
@@ -148,4 +152,7 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
 9. `tests/test_auth.py` and `tests/test_ownership.py`
 10. Phase 3: `app/models/transaction.py` → `app/schemas/transaction.py` (`TransactionFilters`) → `app/repositories/transaction_repository.py` → `app/services/transaction_service.py`
 11. `tests/test_transactions.py`
-12. `docs/PHASE_2_SUMMARY.md`, `docs/PHASE_3_SUMMARY.md` and `docs/LEARNING_NOTES.md`
+12. Phase 4: `app/repositories/account_repository.py` (`list_balances`, the SQL is in the docstring) → `tests/test_balances.py`
+13. `app/models/budget.py` → `app/core/months.py` → `MonthKey` in `app/schemas/common.py` → `app/repositories/budget_repository.py` → `app/services/budget_service.py`
+14. `tests/test_budgets.py`
+15. `docs/PHASE_2_SUMMARY.md` … `docs/PHASE_4_SUMMARY.md` and `docs/LEARNING_NOTES.md`

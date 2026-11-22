@@ -11,6 +11,7 @@ It reads the password from DEMO_USER_PASSWORD in .env, then:
   3. adds the Android app's 3 demo accounts if missing
   4. adds the Android app's 5 demo transactions if the user has none yet
      (dated in the CURRENT month, so "this month" screens show something)
+  5. adds the Android app's 4 demo budgets for the current month, if missing
 
 Safe to run many times. Log in afterwards in Swagger (/docs -> Authorize) with
 username = demo@spendwise.app and the password from .env.
@@ -28,8 +29,15 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.security import hash_password
-from app.models import Account, AccountType, CategoryType, Transaction, TransactionType, User
-from app.repositories import AccountRepository, CategoryRepository, TransactionRepository, UserRepository
+from app.core.months import current_month
+from app.models import Account, AccountType, Budget, CategoryType, Transaction, TransactionType, User
+from app.repositories import (
+    AccountRepository,
+    BudgetRepository,
+    CategoryRepository,
+    TransactionRepository,
+    UserRepository,
+)
 from app.services.defaults import add_default_categories
 
 DEMO_EMAIL = "demo@spendwise.app"
@@ -49,6 +57,16 @@ DEMO_TRANSACTIONS = [
     ("Freelance invoice", Decimal("1000.00"), TransactionType.INCOME, "Freelance", "Bank", 3, "Demo client project"),
     ("Grocery market", Decimal("84.20"), TransactionType.EXPENSE, "Food", "Cash", 5, None),
     ("Train card top-up", Decimal("40.00"), TransactionType.EXPENSE, "Transport", "Wallet", 7, "Commute"),
+]
+
+
+DEMO_BUDGETS = [
+    # (EXPENSE category name, monthly limit) - the Android app's demo budgets.
+    # Their `spentAmount` (420, 96, ...) is NOT copied: spent is calculated.
+    ("Food", Decimal("600.00")),
+    ("Transport", Decimal("220.00")),
+    ("Shopping", Decimal("350.00")),
+    ("Bills", Decimal("1450.00")),
 ]
 
 
@@ -78,6 +96,31 @@ def add_demo_transactions(db: Session, user: User) -> int:
             note=note,
         )
         transaction_repository.add(transaction)
+        added = added + 1
+    return added
+
+
+def add_demo_budgets(db: Session, user: User) -> int:
+    """The Android demo budgets, for the current month (UTC), in USD."""
+    category_repository = CategoryRepository(db)
+    budget_repository = BudgetRepository(db)
+    month = current_month()
+
+    added = 0
+    for category_name, limit_amount in DEMO_BUDGETS:
+        category = category_repository.get_by_name_and_type(user.id, category_name, CategoryType.EXPENSE)
+        if category is None:
+            continue  # the user deleted this default category
+        if budget_repository.find(user.id, category.id, month) is not None:
+            continue  # already there: never duplicate
+        budget = Budget(
+            user_id=user.id,
+            category_id=category.id,
+            month=month,
+            limit_amount=limit_amount,
+            currency="USD",
+        )
+        budget_repository.add(budget)
         added = added + 1
     return added
 
@@ -121,6 +164,9 @@ def seed() -> None:
 
         added_transactions = add_demo_transactions(db, user)
         print(f"  + {added_transactions} demo transactions")
+
+        added_budgets = add_demo_budgets(db, user)
+        print(f"  + {added_budgets} demo budgets for this month")
 
         # One commit: all of it or nothing.
         db.commit()

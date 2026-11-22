@@ -7,6 +7,7 @@ Import every model here so that:
 
 from app.models.account import Account
 from app.models.base import Base
+from app.models.budget import Budget
 from app.models.category import Category
 from app.models.enums import AccountType, CategoryType, TransactionSort, TransactionType
 from app.models.transaction import Transaction
@@ -16,6 +17,7 @@ __all__ = [
     "Account",
     "AccountType",
     "Base",
+    "Budget",
     "Category",
     "CategoryType",
     "Transaction",

@@ -16,7 +16,7 @@ from typing import Annotated
 from pydantic import AwareDatetime, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
 
 from app.models.enums import TransactionSort, TransactionType
-from app.schemas.common import CamelModel, Money
+from app.schemas.common import CamelModel, PositiveMoney
 
 
 def blank_to_none(value: object) -> object:
@@ -36,8 +36,8 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, ma
 NoteText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 Note = Annotated[NoteText | None, BeforeValidator(blank_to_none)]
 
-# gt=0: "Amount must be greater than zero" (the Android form's rule).
-PositiveMoney = Annotated[Money, Field(gt=0)]
+# Amounts use PositiveMoney from common.py (gt=0: "Amount must be greater
+# than zero", the Android form's rule). Budgets reuse it for their limit.
 
 
 class TransactionCreate(CamelModel):

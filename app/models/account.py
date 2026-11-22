@@ -46,8 +46,8 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     type: Mapped[AccountType] = mapped_column(Enum(AccountType, name="account_type"))
 
     # The balance when the account was added to the app. The CURRENT balance is
-    # never stored: it will be calculated from transactions (Phase 4), so it can
-    # never get out of sync.
+    # never stored: it is calculated from transactions on every read
+    # (AccountRepository.list_balances, Phase 4), so it can never get out of sync.
     opening_balance: Mapped[Decimal] = mapped_column(Numeric(12, 2))
 
     # ISO 4217 code: "USD", "EUR", "PKR".

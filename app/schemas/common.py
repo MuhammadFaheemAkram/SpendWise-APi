@@ -10,11 +10,22 @@ and validators on every model, we name a type ONCE and reuse it:
 `Annotated[BaseType, rule1, rule2]` = "a BaseType that must follow these rules".
 """
 
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    WithJsonSchema,
+)
 from pydantic.alias_generators import to_camel
+
+from app.core.months import format_month_key, parse_month_key
 
 
 class CamelModel(BaseModel):
@@ -59,3 +70,38 @@ def normalize_code(value: object) -> object:
 # against the ORIGINAL input, before strip/to_upper, so " eur " would fail.
 # A BeforeValidator runs FIRST, so the pattern sees the cleaned "EUR".
 CurrencyCode = Annotated[str, BeforeValidator(normalize_code), StringConstraints(pattern=r"^[A-Z]{3}$")]
+
+# A money amount that must be greater than zero (transaction amounts, budget limits).
+PositiveMoney = Annotated[Money, Field(gt=0)]
+
+
+def to_month_start(value: object) -> object:
+    """
+    Accepts "2026-11" (from JSON or the URL) and returns date(2026, 11, 1).
+    A `date` (e.g. read from the database) must already be a first day.
+    Raising ValueError makes Pydantic answer 422 with our message.
+    """
+    if isinstance(value, str):
+        return parse_month_key(value)
+    if isinstance(value, date) and not isinstance(value, datetime):
+        if value.day != 1:
+            raise ValueError("A month must be the first day of the month")
+        return value
+    raise ValueError("Use the format YYYY-MM, for example 2026-11")
+
+
+# A calendar month: "2026-11" in JSON, date(2026, 11, 1) in Python and PostgreSQL.
+#   BeforeValidator  -> text to date on the way IN
+#   PlainSerializer  -> date to text on the way OUT
+#   WithJsonSchema   -> Swagger shows it as a "YYYY-MM" string, not a full date
+#
+# GOTCHA (found by a test): without when_used="json", model_dump() ALSO turned
+# the month into the text "2026-12", and the service then compared a DATE
+# column with a string ("operator does not exist: date = character varying").
+# Now Python code always gets a `date`; only JSON output gets "2026-12".
+MonthKey = Annotated[
+    date,
+    BeforeValidator(to_month_start),
+    PlainSerializer(format_month_key, return_type=str, when_used="json"),
+    WithJsonSchema({"type": "string", "pattern": r"^\d{4}-\d{2}$", "examples": ["2026-11"]}),
+]

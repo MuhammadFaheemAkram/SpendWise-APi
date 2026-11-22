@@ -47,7 +47,7 @@ def clean_tables():
     """After EVERY test: remove all rows. CASCADE also empties tables that point to users."""
     yield
     with test_engine.begin() as connection:
-        connection.execute(text("TRUNCATE users, categories, accounts, transactions CASCADE"))
+        connection.execute(text("TRUNCATE users, categories, accounts, transactions, budgets CASCADE"))
 
 
 def override_get_db():
