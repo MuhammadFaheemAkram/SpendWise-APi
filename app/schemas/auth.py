@@ -60,9 +60,10 @@ class UserResponse(CamelModel):
 
 class TokenResponse(BaseModel):
     """
-    Body returned by POST /auth/login:
+    Body returned by POST /auth/login and POST /auth/refresh:
 
-        {"access_token": "eyJ...", "token_type": "bearer", "expires_in": 3600}
+        {"access_token": "eyJ...", "token_type": "bearer", "expires_in": 3600,
+         "refresh_token": "kq3...", "refresh_expires_in": 2592000}
 
     EXCEPTION TO OUR camelCase RULE: the OAuth2 standard (RFC 6749) defines
     these exact snake_case names, and tools such as Swagger's "Authorize"
@@ -71,4 +72,20 @@ class TokenResponse(BaseModel):
 
     access_token: str
     token_type: str = "bearer"
-    expires_in: int  # seconds until the token expires
+    expires_in: int  # seconds until the ACCESS token expires
+    # Phase 8. `refresh_token` is the OAuth2 name; `refresh_expires_in` is a
+    # common extra (Keycloak uses it) so the app knows when to give up.
+    refresh_token: str
+    refresh_expires_in: int  # seconds until the REFRESH token expires
+
+
+class RefreshRequest(BaseModel):
+    """
+    Body of POST /auth/refresh and POST /auth/logout:  {"refresh_token": "kq3..."}
+
+    snake_case like TokenResponse: the same OAuth2 field name the app just received.
+    JSON, not a form: the OAuth2 spec's refresh grant uses a form, but this API
+    is only used by our own app, so JSON keeps the Android code simple.
+    """
+
+    refresh_token: str = Field(min_length=1, max_length=200)

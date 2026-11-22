@@ -28,6 +28,7 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | Background jobs | In-process scheduler thread + cron script, both calling one idempotent `generate_due()` | Simple to read; safe with several servers (SKIP LOCKED + unique constraint) |
 | Errors | One JSON shape `{detail, code, requestId, errors?}` for every error, including framework errors and crashes | One parser in the app; `code` to switch on; `requestId` links a user report to the logs |
 | Logging | Root logger, request id from a ContextVar on every line, text locally / JSON in Docker | Readable while developing, searchable in production |
+| Sessions | 60-min access JWT + 30-day opaque refresh token, rotated on every use, stored hashed, reuse revokes the login | Silent re-login on the phone; stolen tokens die; real logout |
 | Deployment | One Docker image, run as `api`, `worker` and `migrate` services | Same build everywhere; web and background work scale and restart independently |
 | Reports | Aggregated in SQL (`GROUP BY`), one currency per report, empty months filled with zeros | One query instead of N; never mixes currencies; charts have no gaps |
 | Currencies | Never summed across currencies; a budget only counts spending in its own currency | 40 EUR + 100 USD is not 140 of anything |
@@ -43,7 +44,8 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | 5 | Dashboard and reports | `GROUP BY` (category and calculated month), month bucketing in the user's time zone, one query instead of N, filling gaps, user time zone setting | ✅ Done |
 | 6 | Recurring transactions | Background scheduler (lifespan thread), idempotent generation (UNIQUE + ON CONFLICT DO NOTHING), FOR UPDATE SKIP LOCKED, anchor-based date maths, injected clock, SET NULL delete rule, partial index | ✅ Done |
 | 7 | Production basics | Per-user settings (which belong on the server), budget start day, streaming CSV + CSV injection, one error format, request IDs + JSON logs, Docker image + Compose (api / worker / migrate / db) | ✅ Done |
-| 8 | Android integration | Retrofit + login, token storage and refresh, Decimal money in the app, Room's new role | Next |
+| 8A | Android integration, part 1 | Refresh tokens (rotation, reuse detection, logout); in the app: Retrofit, login, encrypted token storage, silent refresh with an OkHttp Authenticator, the API's error format, BigDecimal money, Room as a cache; categories, accounts, transactions from the server | ✅ Done |
+| 8B | Android integration, part 2 | Budgets, recurring transactions, dashboard and reports from the server; settings sync; remove the app's local maths | Next |
 
 ### Adjustments made during Phase 1
 

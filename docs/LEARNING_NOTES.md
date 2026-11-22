@@ -443,6 +443,31 @@ Rule: store it on the server when the **server's behaviour** depends on it, or w
 - Separate runtime and dev requirements, so the production image has no test tools.
 - The worker handles **SIGTERM** (what `docker stop` sends) to stop cleanly.
 
+## Refresh Tokens and Rotation (Phase 8A)
+
+| | Access token | Refresh token |
+| --- | --- | --- |
+| Lifetime | 60 minutes | 30 days |
+| Format | JWT (signed, self-contained) | random string (`secrets.token_urlsafe(48)`) |
+| Stored on the server? | No: the signature is checked | Yes, as a SHA-256 **hash**, so it can be revoked |
+| Sent | On every request (`Authorization: Bearer`) | Only to `/auth/refresh` and `/auth/logout` |
+
+- **Rotation:** every refresh returns a NEW refresh token and revokes the old one.
+- **Reuse detection:** a revoked token used again means a replay, either theft or a client bug. Revoke the whole **family** (that login, that device) and answer 401. The thief's copy dies too.
+- **Family** = all tokens descended from one login. Logging out on the phone doesn't log out the tablet.
+- **SHA-256, not Argon2:** a refresh token has 384 random bits, so no one can guess it, and a fast hash allows an indexed lookup on every refresh. Passwords are guessable, so they need slow hashes.
+- **Row lock** (`SELECT ... FOR UPDATE`) on the token row, so two simultaneous refreshes can't both succeed.
+- Logout can't kill an access token (stateless JWT): it stays valid until it expires (max 60 min). That's why access tokens are short.
+
+## The Mobile Client Side (Phase 8A, in the SpendWise Android app)
+
+- **OkHttp Authenticator:** called automatically on a 401; refresh, then return the request with the new token (or null to give up). Every API call gets refresh-and-retry for free. Give it its own HTTP client (without the authenticator), or a 401 from `/auth/refresh` would recurse.
+- **The refresh race:** several requests fail at once → `synchronized`; the first refreshes, the others see the new token and just retry. Without it, the server sees the same refresh token twice = "theft" = logged out. (Verified on the emulator: 3 parallel 401s → 1 refresh.)
+- **Token storage:** DataStore, value encrypted with an AES key that lives in the **Android Keystore** (it can't be extracted).
+- **Money:** `BigDecimal` from JSON string to screen; `BigDecimal.equals` compares scale ("1.0" ≠ "1.00"), so normalize to 2 decimals.
+- **Room's new role:** a cache of the server, not the source of truth. That means no foreign keys, destructive migrations are fine, refresh = replace all, and it's wiped on login/logout (privacy between users).
+- **Never log secrets:** debug HTTP logs redact passwords and tokens.
+
 ## Shell Gotchas Met Along The Way (Phase 1)
 
 - zsh does not split `$cmd` into words: `alembic $cmd` with `cmd="upgrade head"` fails.

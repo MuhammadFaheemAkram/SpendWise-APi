@@ -41,6 +41,8 @@ Android analogy: like a signed boarding pass. The gate checks the signature
 and the date; it doesn't phone the airline for every passenger.
 """
 
+import hashlib
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -137,3 +139,32 @@ def decode_access_token(token: str) -> uuid.UUID:
         return uuid.UUID(payload["sub"])
     except ValueError as error:
         raise InvalidTokenError("Token subject is not a valid user id.") from error
+
+
+# ---------------------------------------------------------------------------
+# REFRESH TOKENS (Phase 8)
+# ---------------------------------------------------------------------------
+# An access token (JWT) is short-lived (60 min) and NOT stored: the server
+# just checks its signature. A refresh token is long-lived (30 days) and IS
+# stored, so it can be revoked (logout, theft). It's a random string, not a
+# JWT: it only needs to be unguessable and looked up in the database.
+
+
+def new_refresh_token() -> str:
+    """48 random bytes from the OS's secure generator -> ~64 URL-safe characters."""
+    return secrets.token_urlsafe(48)
+
+
+def hash_refresh_token(token: str) -> str:
+    """
+    SHA-256 of the token, as 64 hex characters. Only this hash is stored, so a
+    database leak doesn't leak usable tokens (like passwords).
+
+    Why SHA-256 here, but slow Argon2 for passwords? A password is short and
+    guessable, so hashing must be SLOW to make guessing expensive. A refresh
+    token has 384 random bits: nobody can guess it however fast the hash is,
+    and a fast hash means every refresh can find its row with one indexed
+    lookup (WHERE token_hash = ?).
+    """
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+

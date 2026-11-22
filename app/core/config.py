@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     # How long a login token stays valid. After that the app must log in again
     # (refresh tokens come with the Android integration in Phase 8).
     access_token_expire_minutes: int = 60
+    # Phase 8: how long a refresh token ("stay logged in") lives.
+    refresh_token_expire_days: int = 30
 
     # Only used by scripts/seed_demo_user.py.
     demo_user_password: str | None = None

@@ -14,9 +14,10 @@ It is a learning project, built phase by phase:
 | [docs/PHASE_5_SUMMARY.md](docs/PHASE_5_SUMMARY.md) | Dashboard, monthly report, trend: GROUP BY, months in the user's time zone |
 | [docs/PHASE_6_SUMMARY.md](docs/PHASE_6_SUMMARY.md) | Recurring transactions: background job, idempotency, SKIP LOCKED, date edge cases, fake clock |
 | [docs/PHASE_7_SUMMARY.md](docs/PHASE_7_SUMMARY.md) | Production basics: settings, streaming CSV export, one error format, logging + request IDs, Docker |
+| [docs/PHASE_8A_SUMMARY.md](docs/PHASE_8A_SUMMARY.md) | Refresh tokens + the Android app on the real API (login, silent refresh, BigDecimal, Room as a cache) |
 | [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md) | All concepts so far (sync vs async, pool sizing, money, UUIDs, enums, ...) |
 
-**Current state: Phase 7.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. A dashboard, a monthly report and an income-vs-expense trend are aggregated in SQL, with months in each user's own time zone. Recurring rules (rent, subscriptions) create real transactions on schedule through a background job. Production basics: per-user settings (currency, budget start day, time zone), a streaming CSV export, one consistent error format, request-ID logging, and Docker Compose. Everything belongs to a user, and each user only sees their own data.
+**Current state: Phase 8A.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. A dashboard, a monthly report and an income-vs-expense trend are aggregated in SQL, with months in each user's own time zone. Recurring rules (rent, subscriptions) create real transactions on schedule through a background job. The Android app now logs in and uses the API for categories, accounts and transactions, with refresh tokens keeping it logged in. Production basics: per-user settings (currency, budget start day, time zone), a streaming CSV export, one consistent error format, request-ID logging, and Docker Compose. Everything belongs to a user, and each user only sees their own data.
 
 ---
 
@@ -110,13 +111,15 @@ Postgres.app may not start automatically after a reboot. If `/health` reports `"
 
 Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-explorer-api on 8000.
 
-## API (Phase 7)
+## API (Phase 8A)
 
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/health` | API + database status (no login) |
 | POST | `/api/v1/auth/register` | 201 · 409 email taken · 422 invalid (no login) |
-| POST | `/api/v1/auth/login` | **form data** `username=<email>&password=...` → `access_token` (no login) |
+| POST | `/api/v1/auth/login` | **form data** `username=<email>&password=...` → `access_token` + `refresh_token` (no login) |
+| POST | `/api/v1/auth/refresh` | `{"refresh_token": "..."}` → NEW access + refresh token (the old one stops working) · 401 → log in again |
+| POST | `/api/v1/auth/logout` | `{"refresh_token": "..."}` → 204, revokes this login's refresh tokens |
 | GET | `/api/v1/auth/me` | The logged-in user |
 | PATCH | `/api/v1/auth/me` | Change `fullName` / `timeZone` (IANA name, e.g. `Asia/Karachi`) |
 | GET | `/api/v1/categories?type=INCOME\|EXPENSE` | Sorted by type, then name |
@@ -140,7 +143,7 @@ Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-ex
 | GET · PATCH | `/api/v1/settings` | `timeZone`, `currency` (default for accounts, budgets, reports), `budgetStartDay` (1-28), `notificationsEnabled` |
 | GET | `/api/v1/transactions/export.csv` | Same filters as the list, every matching row, streamed as a CSV download |
 
-Everything except `/health`, `register` and `login` needs `Authorization: Bearer <access_token>` (401 without it). You only ever see your own data; another user's item answers 404.
+Everything except `/health`, `register`, `login`, `refresh` and `logout` needs `Authorization: Bearer <access_token>` (401 without it). You only ever see your own data; another user's item answers 404.
 
 Money is always a **string** in JSON: `"openingBalance": "3700.00"`. IDs are UUIDs. Times are ISO 8601 with a time zone; the API always answers in UTC (`2026-11-05T12:00:00Z`). Months are `"YYYY-MM"` (`"2026-11"`) and start at midnight in **your** time zone (set at register or with `PATCH /auth/me`; default `UTC`). Reports cover one currency at a time (default `USD`).
 
@@ -162,7 +165,7 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
   -d '{"name": "Savings", "type": "BANK", "openingBalance": "1500.50", "currency": "usd"}'
 ```
 
-## Suggested reading order (Phase 7)
+## Suggested reading order (Phase 8A)
 
 1. `app/core/database.py`: engine, session, and the connection-pool sizing lesson
 2. `app/models/base.py`, `enums.py`, `category.py`, `account.py`
@@ -184,4 +187,5 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
 18. `tests/test_recurrence_dates.py` → `tests/test_recurring.py` (fake clock, idempotency, locking)
 19. Phase 7: `app/core/exceptions.py` (one error shape) → `app/core/logging.py` → `app/core/middleware.py` (request id) → `app/schemas/settings.py` → `app/core/months.py` (budget start day) → `TransactionService.export_csv` → `Dockerfile` → `docker-compose.yml`
 20. `tests/test_errors_and_logging.py`, `tests/test_settings.py`, `tests/test_export.py`
-21. `docs/PHASE_2_SUMMARY.md` … `docs/PHASE_7_SUMMARY.md` and `docs/LEARNING_NOTES.md`
+21. Phase 8A: `app/core/security.py` (refresh token helpers) → `app/models/refresh_token.py` → `AuthService.refresh` → `tests/test_refresh_tokens.py`; then the Android side: `docs/BACKEND_INTEGRATION.md` in the SpendWise app
+22. `docs/PHASE_2_SUMMARY.md` … `docs/PHASE_8A_SUMMARY.md` and `docs/LEARNING_NOTES.md`
