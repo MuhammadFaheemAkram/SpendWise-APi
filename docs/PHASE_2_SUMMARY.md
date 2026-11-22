@@ -1,0 +1,113 @@
+# Phase 2 — Users, Authentication, and Ownership
+
+## Phase Goal
+
+Turn SpendWise into a real multi-user backend: people register and log in, every category and account belongs to exactly one user, and nobody can see or change anyone else's data. Migrate the existing single-user data without losing it.
+
+## What Was Implemented
+
+- `users` table: email (unique, lower-cased), full name, Argon2 password hash, `is_active`, timestamps
+- `app/core/security.py`: password hashing (pwdlib + Argon2id), JWT creation and verification (PyJWT, HS256), timing-safe login
+- `POST /api/v1/auth/register`, `POST /api/v1/auth/login` (OAuth2 password form), `GET /api/v1/auth/me`
+- `get_current_user` dependency: 401 for missing / invalid / expired tokens or deleted users, 403 for disabled accounts
+- `UnauthorizedError` (401, with `WWW-Authenticate: Bearer`) and `ForbiddenError` (403)
+- `user_id` foreign key (`ON DELETE CASCADE`, indexed) on categories and accounts; unique rules are now per user
+- Services built per user (`CategoryService(db, user)`); every repository read is filtered by `user_id`
+- New users automatically get the 8 default categories (`app/services/defaults.py`)
+- Migration using **expand → backfill → contract**: the existing 8 categories and 3 accounts were given to `demo@spendwise.app`
+- `scripts/seed_demo_user.py` (replaces `seed_defaults.py`): sets the demo user's password from `.env` and fills in starter data
+- JWT secret, token lifetime and demo password in `.env` (never committed)
+- Swagger "Authorize" button (OAuth2 password flow)
+- 40 tests (19 new): registration, login, every kind of bad token, disabled accounts, and cross-user isolation
+
+## Backend Concepts Demonstrated
+
+- Password hashing vs encryption; salts; why slow hashes (Argon2id) are good
+- JWT structure (header.payload.signature), signing vs encrypting, stateless authentication, expiry
+- OAuth2 password flow and bearer tokens; why the login body is form data
+- FastAPI security dependencies (`OAuth2PasswordBearer`, `OAuth2PasswordRequestForm`)
+- 401 vs 403 vs 404, and why another user's data answers 404
+- User enumeration and timing attacks (same message, same work for unknown emails)
+- Multi-tenant ownership: owner foreign key, per-user unique constraints, scoping every query
+- Data migrations on a table that already has rows (expand → backfill → contract)
+
+## Data Flow
+
+```text
+POST /api/v1/auth/login   (form: username=ali@example.com&password=...)
+  -> OAuth2PasswordRequestForm parses the form
+  -> AuthService.login()
+       -> UserRepository.get_by_email("ali@example.com")
+       -> verify_password(password, user.hashed_password)      Argon2 check (~50 ms)
+       -> create_access_token(user.id)                         signed with JWT_SECRET_KEY
+  -> {"access_token": "eyJ...", "token_type": "bearer", "expires_in": 3600}
+
+GET /api/v1/categories   (Authorization: Bearer eyJ...)
+  -> oauth2_scheme reads the header                  (none -> 401)
+  -> get_current_user: decode_access_token()         (bad / expired -> 401)
+                       UserRepository.get_by_id()    (deleted user -> 401)
+                       user.is_active?               (disabled -> 403)
+  -> get_category_service(db, user) -> CategoryService(db, user)
+  -> CategoryRepository.list_categories(user.id, ...)  SELECT ... WHERE user_id = :user_id
+  -> only this user's categories
+```
+
+## Important Files
+
+- `app/core/security.py`: hashing, tokens, and the explanations of both
+- `app/api/deps.py`: `get_current_user` and the `CurrentUser` type
+- `app/api/routes/auth.py`: register / login / me
+- `app/services/auth_service.py`: registration in one transaction, timing-safe login
+- `app/services/defaults.py`: the default categories, in one place
+- `app/models/user.py`, plus `user_id` in `category.py` and `account.py`
+- `alembic/versions/*_add_users_and_ownership.py`: the hand-written expand/backfill/contract migration (read the notes at the top)
+- `scripts/seed_demo_user.py`
+- `tests/conftest.py` (three clients), `tests/test_auth.py`, `tests/test_ownership.py`
+
+## Important Classes
+
+- `User`: the owner of everything
+- `AuthService`: `register()`, `login()`
+- `UnauthorizedError` / `ForbiddenError`: 401 / 403 with the right headers
+- `OAuth2PasswordBearer`: reads the token and powers Swagger's Authorize button
+- `TokenResponse`: deliberately snake_case (OAuth2 standard)
+
+## API Added / Changed
+
+| Method | Path | Auth | Result |
+| --- | --- | --- | --- |
+| POST | `/api/v1/auth/register` | no | 201 user · 409 email taken · 422 invalid |
+| POST | `/api/v1/auth/login` | no | 200 token · 401 wrong credentials · 422 not form data |
+| GET | `/api/v1/auth/me` | **yes** | 200 user · 401 · 403 disabled |
+| all | `/api/v1/categories…`, `/api/v1/accounts…` | **yes, now required** | as before, but only the caller's own rows; others' → 404 |
+| GET | `/health` | no | unchanged |
+
+## Problems Found And Fixed During This Phase
+
+1. **The autogenerated migration failed on real data.** `add_column(... user_id, nullable=False)` hit `NotNullViolation` because existing rows had no owner. It was rewritten as expand (nullable) → backfill (assign to a demo user) → contract (NOT NULL + constraints). Postgres rolled the failed attempt back cleanly, because DDL runs inside a transaction.
+2. **A "tests passed" check that wasn't one.** Before the Phase 1 commit, pytest's output was piped through `tail`, which hid its failing exit code (Postgres.app had stopped). The commit was fine (all tests pass with Postgres running), but from now on the real exit code is checked before every commit.
+3. **The unusable demo password would have crashed login.** pwdlib raises `UnknownHashError` for a value like `!unusable`. `verify_password` now treats that as "no match".
+
+## Interview Notes
+
+- *"Hashing vs encryption?"* Encryption is reversible with a key; hashing is one-way. Passwords are hashed, so even a stolen database doesn't reveal them.
+- *"Is a JWT encrypted?"* No, it's only signed. Anyone can read the payload, but nobody without the secret can change it. Never put secrets in it.
+- *"Why is a JWT 'stateless', and what's the downside?"* The server verifies the signature instead of looking up a session. The downside is that a token stays valid until it expires, even after logout; short lifetimes and refresh tokens (Phase 8) reduce the risk.
+- *"401 or 403?"* 401 = not authenticated (log in again). 403 = authenticated but not allowed.
+- *"Why 404 and not 403 for another user's item?"* A 403 would confirm the item exists. 404 reveals nothing.
+- *"How do you add a NOT NULL column to a table with data?"* Expand, backfill, contract.
+
+## Learning Checklist
+
+- [ ] Decode a token from `/auth/login` (paste the middle part into a base64 decoder) and explain each claim
+- [ ] Explain why login uses form data and returns snake_case fields
+- [ ] Follow `get_current_user` and list every way it can answer 401 or 403
+- [ ] Explain why `CategoryRepository` has no "get any category by id" method
+- [ ] Read the Phase 2 migration and explain each of the three steps
+- [ ] Log in as the demo user in Swagger (`/docs` → Authorize) and list the accounts
+
+## Future Improvements
+
+- Phase 3: transactions (owned by the user, and every category/account they reference must belong to the same user)
+- Phase 8: refresh tokens, logout, and secure token storage on Android
+- Later: email verification, password reset, rate-limiting login attempts, roles (admin)

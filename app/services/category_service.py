@@ -7,6 +7,11 @@ Responsibilities:
   - commit the transaction (one commit per use case)
   - raise our own errors (NotFoundError / ConflictError), never HTTP errors
 
+PHASE 2 - OWNERSHIP: a service object is created FOR ONE USER
+(`CategoryService(db, current_user)`). Every method uses `self.user.id`, so no
+method can forget to filter by owner. Another user's category id behaves
+exactly like an id that doesn't exist (404).
+
 Android analogy: your use cases (AddCategoryUseCase, DeleteCategoryUseCase, ...).
 """
 
@@ -15,21 +20,22 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError
-from app.models import Category, CategoryType
+from app.models import Category, CategoryType, User
 from app.repositories import CategoryRepository
 from app.schemas import CategoryCreate, CategoryUpdate
 
 
 class CategoryService:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, user: User):
         self.db = db
+        self.user = user  # the logged-in user; every query is scoped to them
         self.category_repository = CategoryRepository(db)
 
     def list_categories(self, category_type: CategoryType | None) -> list[Category]:
-        return self.category_repository.list_categories(category_type)
+        return self.category_repository.list_categories(self.user.id, category_type)
 
     def get_category(self, category_id: uuid.UUID) -> Category:
-        category = self.category_repository.get_by_id(category_id)
+        category = self.category_repository.get_by_id(self.user.id, category_id)
         if category is None:
             raise NotFoundError(f"Category {category_id} was not found.")
         return category
@@ -38,11 +44,12 @@ class CategoryService:
         self._ensure_name_is_free(data.name, data.type)
 
         category = Category(
+            user_id=self.user.id,  # the new category belongs to the logged-in user
             name=data.name,
             type=data.type,
             icon_name=data.icon_name,
             color_hex=data.color_hex.upper(),
-            is_default=False,  # only the seed script creates default categories
+            is_default=False,  # only registration creates default categories
         )
         self.category_repository.add(category)
         self.db.commit()
@@ -81,6 +88,6 @@ class CategoryService:
     # ------------------------------------------------------------------ helpers
 
     def _ensure_name_is_free(self, name: str, category_type: CategoryType) -> None:
-        existing = self.category_repository.get_by_name_and_type(name, category_type)
+        existing = self.category_repository.get_by_name_and_type(self.user.id, name, category_type)
         if existing is not None:
-            raise ConflictError(f"An {category_type} category named '{existing.name}' already exists.")
+            raise ConflictError(f"You already have an {category_type} category named '{existing.name}'.")

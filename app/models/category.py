@@ -4,20 +4,31 @@ The `categories` table: labels like "Food" (EXPENSE) or "Salary" (INCOME).
 Every transaction and budget will point to a category (Phases 3-4).
 """
 
-from sqlalchemy import Enum, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+import uuid
+from typing import TYPE_CHECKING
+
+from sqlalchemy import Enum, ForeignKey, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.enums import CategoryType
+
+if TYPE_CHECKING:
+    from app.models.user import User
 
 
 class Category(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "categories"
 
     __table_args__ = (
-        # "Food" can exist once as EXPENSE. (In Phase 2 this becomes unique PER USER.)
-        UniqueConstraint("name", "type"),
+        # Each user can have "Food" once as EXPENSE. Two different users can
+        # both have "Food" - uniqueness is PER USER, so user_id is part of it.
+        UniqueConstraint("user_id", "name", "type"),
     )
+
+    # Owner. ondelete="CASCADE": deleting a user deletes their categories.
+    # index=True: almost every query is "WHERE user_id = ?", so index it.
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
 
     name: Mapped[str] = mapped_column(String(50))
 
@@ -33,8 +44,10 @@ class Category(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # "#2F855A" - 7 characters including the leading '#'.
     color_hex: Mapped[str] = mapped_column(String(7))
 
-    # True for the starter categories created by the seed script.
+    # True for the starter categories every new user gets at registration.
     is_default: Mapped[bool] = mapped_column(default=False)
+
+    user: Mapped["User"] = relationship(back_populates="categories", lazy="raise")
 
     def __repr__(self) -> str:
         return f"<Category {self.name!r} {self.type}>"

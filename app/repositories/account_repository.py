@@ -1,6 +1,6 @@
 """
 AccountRepository: every database query for the `accounts` table.
-Same patterns as CategoryRepository.
+Same ownership rule as CategoryRepository: every read is filtered by user_id.
 """
 
 import uuid
@@ -15,15 +15,21 @@ class AccountRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def list_accounts(self) -> list[Account]:
-        return list(self.db.scalars(select(Account).order_by(Account.name)).all())
+    def list_accounts(self, user_id: uuid.UUID) -> list[Account]:
+        statement = select(Account).where(Account.user_id == user_id).order_by(Account.name)
+        return list(self.db.scalars(statement).all())
 
-    def get_by_id(self, account_id: uuid.UUID) -> Account | None:
-        return self.db.get(Account, account_id)
+    def get_by_id(self, user_id: uuid.UUID, account_id: uuid.UUID) -> Account | None:
+        """One account, but only if it belongs to this user (otherwise None)."""
+        statement = select(Account).where(Account.id == account_id, Account.user_id == user_id)
+        return self.db.scalars(statement).first()
 
-    def get_by_name(self, name: str) -> Account | None:
-        """Case-insensitive: "bank" and "Bank" are the same account name."""
-        statement = select(Account).where(func.lower(Account.name) == name.lower())
+    def get_by_name(self, user_id: uuid.UUID, name: str) -> Account | None:
+        """Case-insensitive: "bank" and "Bank" are the same name for one user."""
+        statement = select(Account).where(
+            Account.user_id == user_id,
+            func.lower(Account.name) == name.lower(),
+        )
         return self.db.scalars(statement).first()
 
     def add(self, account: Account) -> Account:

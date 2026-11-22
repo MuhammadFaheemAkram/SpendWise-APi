@@ -1,0 +1,50 @@
+"""
+The `users` table (Phase 2).
+
+Every category, account (and later transaction, budget ...) belongs to exactly
+one user through a `user_id` foreign key. That is "multi-user ownership": the
+API only ever shows a user their OWN rows.
+"""
+
+from typing import TYPE_CHECKING
+
+from sqlalchemy import String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+if TYPE_CHECKING:
+    from app.models.account import Account
+    from app.models.category import Category
+
+
+class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "users"
+
+    # Stored lower-case (the schema normalizes it), so a plain UNIQUE constraint
+    # is enough to stop "Ali@x.com" and "ali@x.com" from both registering.
+    # 320 = the maximum length of an email address.
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+
+    full_name: Mapped[str] = mapped_column(String(100))
+
+    # NEVER the password itself - only its Argon2 hash (see app/core/security.py).
+    hashed_password: Mapped[str] = mapped_column(String(255))
+
+    # A disabled account can't use the API (403), but its data is kept.
+    is_active: Mapped[bool] = mapped_column(default=True)
+
+    # One user -> many categories / accounts.
+    # passive_deletes=True: deleting a user lets PostgreSQL's ON DELETE CASCADE
+    # remove their rows, instead of SQLAlchemy loading every row first.
+    # lazy="raise": we never want to load a user's whole list by accident;
+    # repositories query categories/accounts explicitly (filtered by user_id).
+    categories: Mapped[list["Category"]] = relationship(
+        back_populates="user", passive_deletes=True, lazy="raise"
+    )
+    accounts: Mapped[list["Account"]] = relationship(
+        back_populates="user", passive_deletes=True, lazy="raise"
+    )
+
+    def __repr__(self) -> str:
+        return f"<User {self.email!r}>"

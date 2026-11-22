@@ -22,10 +22,34 @@ class AppError(Exception):
     """Base class for every error we raise on purpose."""
 
     status_code = status.HTTP_400_BAD_REQUEST
+    # Extra HTTP response headers (used by UnauthorizedError).
+    headers: dict[str, str] | None = None
 
     def __init__(self, message: str):
         super().__init__(message)
         self.message = message
+
+
+class UnauthorizedError(AppError):
+    """
+    401: "We don't know who you are" - no token, a bad token, an expired token,
+    or a wrong email/password at login.
+
+    The HTTP standard says a 401 must tell the client HOW to authenticate,
+    via the `WWW-Authenticate` header. "Bearer" = "send a bearer token".
+    """
+
+    status_code = status.HTTP_401_UNAUTHORIZED
+    headers = {"WWW-Authenticate": "Bearer"}
+
+
+class ForbiddenError(AppError):
+    """
+    403: "We know who you are, but you're not allowed to do this" -
+    e.g. a disabled account. (Logging in again won't help, unlike a 401.)
+    """
+
+    status_code = status.HTTP_403_FORBIDDEN
 
 
 class NotFoundError(AppError):
@@ -45,7 +69,11 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppError)
     def handle_app_error(request: Request, error: AppError) -> JSONResponse:
-        return JSONResponse(status_code=error.status_code, content={"detail": error.message})
+        return JSONResponse(
+            status_code=error.status_code,
+            content={"detail": error.message},
+            headers=error.headers,
+        )
 
     @app.exception_handler(IntegrityError)
     def handle_integrity_error(request: Request, error: IntegrityError) -> JSONResponse:

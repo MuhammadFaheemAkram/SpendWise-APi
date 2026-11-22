@@ -1,13 +1,14 @@
 """
 CategoryRepository: every database query for the `categories` table.
 
-Rules (same as movie-explorer-api):
+PHASE 2 - OWNERSHIP: every read takes a `user_id` and filters by it.
+There is deliberately NO method like "get any category by id": the only way
+to load a category is together with its owner, so a bug elsewhere can't
+leak another user's data.
+
+Rules (unchanged):
   - repositories only talk to the database: select / add / delete
   - they never commit and never raise HTTP errors; services decide that
-
-SQLAlchemy 2.0 query style:
-    statement = select(Category).where(Category.type == CategoryType.EXPENSE)
-    categories = self.db.scalars(statement).all()
 
 Android analogy: a Room DAO.
 """
@@ -24,21 +25,26 @@ class CategoryRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def list_categories(self, category_type: CategoryType | None) -> list[Category]:
-        """All categories (optionally only INCOME or only EXPENSE), sorted for display."""
-        statement = select(Category)
+    def list_categories(self, user_id: uuid.UUID, category_type: CategoryType | None) -> list[Category]:
+        """The user's categories (optionally only INCOME or only EXPENSE), sorted for display."""
+        statement = select(Category).where(Category.user_id == user_id)
         if category_type is not None:
             statement = statement.where(Category.type == category_type)
         statement = statement.order_by(Category.type, Category.name)
         return list(self.db.scalars(statement).all())
 
-    def get_by_id(self, category_id: uuid.UUID) -> Category | None:
-        # db.get() looks up by primary key.
-        return self.db.get(Category, category_id)
+    def get_by_id(self, user_id: uuid.UUID, category_id: uuid.UUID) -> Category | None:
+        """
+        One category, but ONLY if it belongs to this user.
+        Another user's category id returns None, exactly like an unknown id.
+        """
+        statement = select(Category).where(Category.id == category_id, Category.user_id == user_id)
+        return self.db.scalars(statement).first()
 
-    def get_by_name_and_type(self, name: str, category_type: CategoryType) -> Category | None:
-        """Case-insensitive duplicate check: "food" and "Food" count as the same name."""
+    def get_by_name_and_type(self, user_id: uuid.UUID, name: str, category_type: CategoryType) -> Category | None:
+        """Case-insensitive duplicate check within ONE user's categories."""
         statement = select(Category).where(
+            Category.user_id == user_id,
             func.lower(Category.name) == name.lower(),
             Category.type == category_type,
         )

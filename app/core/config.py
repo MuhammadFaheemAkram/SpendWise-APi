@@ -7,6 +7,7 @@ environment (dev, test, production) live here, never hard-coded in the code.
 
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # app/core/config.py -> go up 3 levels to reach the project root.
@@ -35,6 +36,19 @@ class Settings(BaseSettings):
 
     # All business endpoints live under this prefix, e.g. /api/v1/categories.
     api_v1_prefix: str = "/api/v1"
+
+    # --- Authentication (Phase 2) -------------------------------------------
+    # Secret used to SIGN login tokens. Required, and at least 32 characters:
+    # a short key could be guessed by brute force, letting anyone forge tokens.
+    jwt_secret_key: str = Field(min_length=32)
+    # HS256 = HMAC + SHA-256: the same secret signs and verifies the token.
+    jwt_algorithm: str = "HS256"
+    # How long a login token stays valid. After that the app must log in again
+    # (refresh tokens come with the Android integration in Phase 8).
+    access_token_expire_minutes: int = 60
+
+    # Only used by scripts/seed_demo_user.py.
+    demo_user_password: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",

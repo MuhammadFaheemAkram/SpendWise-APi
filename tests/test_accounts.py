@@ -5,7 +5,7 @@ import uuid
 URL = "/api/v1/accounts"
 
 
-def test_create_account_returns_money_as_exact_string(client, make_account):
+def test_create_account_returns_money_as_exact_string(user_client, make_account):
     account = make_account(name="Bank", type="BANK", openingBalance="3700")
 
     uuid.UUID(account["id"])
@@ -15,63 +15,63 @@ def test_create_account_returns_money_as_exact_string(client, make_account):
     assert account["currency"] == "USD"
 
 
-def test_money_stays_exact(client, make_account):
+def test_money_stays_exact(user_client, make_account):
     # 0.1 + 0.2 is 0.30000000000000004 as a float; NUMERIC keeps it exact.
     account = make_account(openingBalance="0.10")
 
-    response = client.patch(f"{URL}/{account['id']}", json={"openingBalance": "0.30"})
+    response = user_client.patch(f"{URL}/{account['id']}", json={"openingBalance": "0.30"})
 
     assert response.json()["openingBalance"] == "0.30"
 
 
-def test_number_input_is_accepted(client, make_account):
+def test_number_input_is_accepted(user_client, make_account):
     account = make_account(openingBalance=12.5)
 
     assert account["openingBalance"] == "12.50"
 
 
-def test_invalid_money_returns_422(client):
-    too_many_decimals = client.post(URL, json={"name": "A", "type": "CASH", "openingBalance": "1.999"})
-    negative = client.post(URL, json={"name": "B", "type": "CASH", "openingBalance": "-5"})
-    too_large = client.post(URL, json={"name": "C", "type": "CASH", "openingBalance": "12345678901.00"})
+def test_invalid_money_returns_422(user_client):
+    too_many_decimals = user_client.post(URL, json={"name": "A", "type": "CASH", "openingBalance": "1.999"})
+    negative = user_client.post(URL, json={"name": "B", "type": "CASH", "openingBalance": "-5"})
+    too_large = user_client.post(URL, json={"name": "C", "type": "CASH", "openingBalance": "12345678901.00"})
 
     assert too_many_decimals.status_code == 422
     assert negative.status_code == 422
     assert too_large.status_code == 422
 
 
-def test_currency_is_normalized_and_validated(client, make_account):
+def test_currency_is_normalized_and_validated(user_client, make_account):
     account = make_account(currency=" eur ")
-    invalid = client.post(URL, json={"name": "X", "type": "CASH", "currency": "EURO"})
+    invalid = user_client.post(URL, json={"name": "X", "type": "CASH", "currency": "EURO"})
 
     assert account["currency"] == "EUR"
     assert invalid.status_code == 422
 
 
-def test_duplicate_account_name_is_409(client, make_account):
+def test_duplicate_account_name_is_409(user_client, make_account):
     make_account(name="Cash")
 
-    response = client.post(URL, json={"name": "cash", "type": "WALLET"})
+    response = user_client.post(URL, json={"name": "cash", "type": "WALLET"})
 
     assert response.status_code == 409
 
 
-def test_list_accounts_sorted_by_name(client, make_account):
+def test_list_accounts_sorted_by_name(user_client, make_account):
     make_account(name="Wallet", type="WALLET")
     make_account(name="Bank", type="BANK")
     make_account(name="Cash", type="CASH")
 
-    accounts = client.get(URL).json()
+    accounts = user_client.get(URL).json()
 
     assert [a["name"] for a in accounts] == ["Bank", "Cash", "Wallet"]
 
 
-def test_patch_and_delete_account(client, make_account):
+def test_patch_and_delete_account(user_client, make_account):
     account = make_account(name="Cash", type="CASH")
 
-    patched = client.patch(f"{URL}/{account['id']}", json={"name": "Pocket", "type": "WALLET"})
-    deleted = client.delete(f"{URL}/{account['id']}")
-    missing = client.get(f"{URL}/{account['id']}")
+    patched = user_client.patch(f"{URL}/{account['id']}", json={"name": "Pocket", "type": "WALLET"})
+    deleted = user_client.delete(f"{URL}/{account['id']}")
+    missing = user_client.get(f"{URL}/{account['id']}")
 
     assert patched.status_code == 200
     assert patched.json()["name"] == "Pocket"
@@ -81,8 +81,8 @@ def test_patch_and_delete_account(client, make_account):
     assert missing.status_code == 404
 
 
-def test_unknown_account_is_404(client):
-    response = client.get(f"{URL}/{uuid.uuid4()}")
+def test_unknown_account_is_404(user_client):
+    response = user_client.get(f"{URL}/{uuid.uuid4()}")
 
     assert response.status_code == 404
     assert "was not found" in response.json()["detail"]

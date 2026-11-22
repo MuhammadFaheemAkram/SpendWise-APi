@@ -8,9 +8,10 @@ It is a learning project, built phase by phase:
 | --- | --- |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | The 8-phase plan, technical decisions, progress |
 | [docs/PHASE_1_SUMMARY.md](docs/PHASE_1_SUMMARY.md) | What Phase 1 built and taught |
+| [docs/PHASE_2_SUMMARY.md](docs/PHASE_2_SUMMARY.md) | Users, login (JWT), ownership, the expand/backfill/contract migration |
 | [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md) | All concepts so far (sync vs async, pool sizing, money, UUIDs, enums, ...) |
 
-**Current state: Phase 1.** Categories and accounts with full CRUD. Single-user for now; authentication arrives in Phase 2.
+**Current state: Phase 2.** Users register and log in (JWT). Categories and accounts belong to a user, and each user only sees their own.
 
 ---
 
@@ -33,14 +34,14 @@ This project is **synchronous** on purpose (simpler while learning). Sync endpoi
 spendwise-api/
 ├── app/
 │   ├── main.py                 ← FastAPI app (start here)
-│   ├── core/                   ← config, database setup (pool sizing), errors
-│   ├── models/                 ← tables: base (UUID + timestamps), enums, category, account
+│   ├── core/                   ← config, database (pool sizing), errors, security (hashing + JWT)
+│   ├── models/                 ← tables: base (UUID + timestamps), enums, user, category, account
 │   ├── schemas/                ← JSON shapes + reusable types (Name, Money, CurrencyCode ...)
 │   ├── repositories/           ← SQL queries
 │   ├── services/               ← business rules, commit
 │   └── api/                    ← deps (DI) + routes
 ├── alembic/                    ← migrations
-├── scripts/seed_defaults.py    ← default categories + demo accounts
+├── scripts/seed_demo_user.py   ← demo user + its starter data
 ├── tests/                      ← tests
 └── docs/                       ← roadmap, phase summaries, learning notes
 ```
@@ -65,14 +66,14 @@ CREATE DATABASE spendwise_db OWNER spendwise_api_user;
 CREATE DATABASE spendwise_test_db OWNER spendwise_api_user;
 ```
 
-Then copy `.env.example` to `.env`, put your password in both URLs, and run:
+Then copy `.env.example` to `.env`, put your database password in both URLs, generate a `JWT_SECRET_KEY` (command in the file), choose a `DEMO_USER_PASSWORD`, and run:
 
 ```bash
 alembic upgrade head
 ```
 
 ```bash
-python -m scripts.seed_defaults
+python -m scripts.seed_demo_user
 ```
 
 ## Daily commands
@@ -89,17 +90,20 @@ source .venv/bin/activate
 | Apply migrations | `alembic upgrade head` |
 | Undo last migration | `alembic downgrade -1` |
 | Models and DB in sync? | `alembic check` |
-| Seed defaults (safe to repeat) | `python -m scripts.seed_defaults` |
+| Demo user + starter data (safe to repeat) | `python -m scripts.seed_demo_user` |
 
 Postgres.app may not start automatically after a reboot. If `/health` reports `"database": "unavailable"`, open Postgres.app.
 
 Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-explorer-api on 8000.
 
-## API (Phase 1)
+## API (Phase 2)
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/health` | API + database status |
+| GET | `/health` | API + database status (no login) |
+| POST | `/api/v1/auth/register` | 201 · 409 email taken · 422 invalid (no login) |
+| POST | `/api/v1/auth/login` | **form data** `username=<email>&password=...` → `access_token` (no login) |
+| GET | `/api/v1/auth/me` | The logged-in user |
 | GET | `/api/v1/categories?type=INCOME\|EXPENSE` | Sorted by type, then name |
 | POST | `/api/v1/categories` | 201 · 409 duplicate name for that type · 422 invalid |
 | GET · PATCH · DELETE | `/api/v1/categories/{id}` | `type` cannot be changed |
@@ -107,15 +111,27 @@ Swagger UI: http://127.0.0.1:8001/docs. Port 8001 so it can run next to movie-ex
 | POST | `/api/v1/accounts` | 201 · 409 duplicate name · 422 negative/invalid money |
 | GET · PATCH · DELETE | `/api/v1/accounts/{id}` | |
 
+Everything except `/health`, `register` and `login` needs `Authorization: Bearer <access_token>` (401 without it). You only ever see your own data; another user's item answers 404.
+
 Money is always a **string** in JSON: `"openingBalance": "3700.00"`. IDs are UUIDs.
+
+Why is login form data and not JSON (and is that less or more secure)? See [Why Login Uses Form Data](docs/LEARNING_NOTES.md#why-login-uses-form-data-not-json-phase-2). Short answer: it's the OAuth2 standard; security comes from HTTPS, not the body format.
+
+In Swagger (`/docs`): register, then click **Authorize**, enter your email as *username* and your password. The demo user is `demo@spendwise.app` with `DEMO_USER_PASSWORD` from `.env`.
+
+```bash
+curl -X POST http://127.0.0.1:8001/api/v1/auth/login \
+  -d "username=demo@spendwise.app&password=<DEMO_USER_PASSWORD>"
+```
 
 ```bash
 curl -X POST http://127.0.0.1:8001/api/v1/accounts \
+  -H "Authorization: Bearer <access_token>" \
   -H "Content-Type: application/json" \
   -d '{"name": "Savings", "type": "BANK", "openingBalance": "1500.50", "currency": "usd"}'
 ```
 
-## Suggested reading order (Phase 1)
+## Suggested reading order (Phase 2)
 
 1. `app/core/database.py`: engine, session, and the connection-pool sizing lesson
 2. `app/models/base.py`, `enums.py`, `category.py`, `account.py`
@@ -123,4 +139,7 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
 4. `app/schemas/common.py`, then `category.py` and `account.py`
 5. `app/repositories/category_repository.py` → `app/services/category_service.py` → `app/api/routes/categories.py`
 6. `tests/conftest.py` → `tests/test_accounts.py`
-7. `docs/PHASE_1_SUMMARY.md` and `docs/LEARNING_NOTES.md`
+7. Phase 2: `app/core/security.py` → `app/api/deps.py` (`get_current_user`) → `app/services/auth_service.py` → `app/api/routes/auth.py`
+8. `alembic/versions/*_add_users_and_ownership.py`: the expand / backfill / contract migration
+9. `tests/test_auth.py` and `tests/test_ownership.py`
+10. `docs/PHASE_2_SUMMARY.md` and `docs/LEARNING_NOTES.md`

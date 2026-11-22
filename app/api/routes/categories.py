@@ -12,6 +12,11 @@ so several users are served at the same time.
 
 Categories are a small, bounded list, so no pagination here
 (transactions get pagination in Phase 3).
+
+AUTH (Phase 2): every endpoint here needs `Authorization: Bearer <token>`.
+The service dependency requires the current user, so a missing or invalid
+token answers 401 before any of this code runs, and only the logged-in
+user's categories are ever visible.
 """
 
 import uuid

@@ -20,14 +20,16 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | JSON keys | camelCase | Matches the Android DTOs |
 | Migrations | Alembic | Versioned schema changes |
 | Tests | pytest + FastAPI `TestClient` | Separate test database, emptied after each test |
+| Auth | OAuth2 password flow, JWT access tokens (HS256, 60 min), Argon2id hashes | Industry standard; Swagger's Authorize button works out of the box |
+| Data isolation | `user_id` on every owned table; services built per user; others' items → 404 | Can't forget the owner filter; doesn't reveal what exists |
 
 ## Phases
 
 | # | Phase | Main new concepts | Status |
 | --- | --- | --- | --- |
 | 1 | Foundation + categories and accounts | UUID keys, Decimal money, PostgreSQL enums, reusable `Annotated` types, connection-pool sizing | ✅ Done |
-| 2 | Users and authentication | Password hashing, JWT, `current_user` dependency, per-user scoping, 401/403/404, migration adding `user_id` to existing rows | Next |
-| 3 | Transactions | Cross-entity rules (category type must match), ownership checks, server-side filters/search/sort + pagination, indexes, `ON DELETE RESTRICT` → 409 "in use" | |
+| 2 | Users and authentication | Password hashing, JWT, `current_user` dependency, per-user scoping, 401/403/404, migration adding `user_id` to existing rows | ✅ Done |
+| 3 | Transactions | Cross-entity rules (category type must match), ownership checks, server-side filters/search/sort + pagination, indexes, `ON DELETE RESTRICT` → 409 "in use" | Next |
 | 4 | Budgets and account balances | Derived vs stored values, `SUM` + `LEFT JOIN`, composite unique (user, category, month) | |
 | 5 | Dashboard and reports | `GROUP BY`, month bucketing in the user's time zone, one query instead of N | |
 | 6 | Recurring transactions | Background scheduler, idempotent generation, date edge cases, fake clock in tests | |

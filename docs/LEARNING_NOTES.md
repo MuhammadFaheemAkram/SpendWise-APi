@@ -78,8 +78,114 @@ CurrencyCode = Annotated[str, BeforeValidator(normalize_code), StringConstraints
 - `StringConstraints(pattern=...)` checks the original input. To normalize first, use a `BeforeValidator`.
 - `model_config = ConfigDict(extra="forbid")` rejects unknown fields with 422. A child model's config is merged with its parent's.
 
+## Password Hashing (Phase 2)
+
+- Never store passwords, only a **one-way, salted, slow** hash. Argon2id via `pwdlib`: `$argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash>`.
+- Hashing ≠ encryption: encryption can be reversed with a key, hashing can't.
+- About 50 ms per hash on purpose, so guessing billions of passwords from a stolen database is impractical.
+- Cap the password length (128). A huge "password" would make the slow hasher burn CPU.
+
+## JWT Access Tokens (Phase 2)
+
+- `header.payload.signature`, each part base64url-encoded. The payload is **readable by anyone**; the signature (HMAC-SHA256 with `JWT_SECRET_KEY`) makes it tamper-proof.
+- Our claims: `sub` (user id), `type` ("access"), `iat` (issued at), `exp` (expiry).
+- Always pass `algorithms=[...]` to `jwt.decode`, or a forged `{"alg": "none"}` token might be accepted.
+- Stateless: no session table. A token can't be revoked before `exp`, so keep lifetimes short (refresh tokens in Phase 8).
+
+## OAuth2 Password Flow in FastAPI (Phase 2)
+
+- Login takes **form data** `username=<email>&password=...` (`OAuth2PasswordRequestForm`) and returns **snake_case** `access_token` / `token_type`, both required by the standard (RFC 6749), and both relied on by Swagger's Authorize button.
+- Requests send `Authorization: Bearer <token>`. `OAuth2PasswordBearer(tokenUrl=...)` reads it.
+- Put the user dependency inside the service dependencies, and every endpoint using a service is protected automatically.
+
+## Why Login Uses Form Data, Not JSON (Phase 2)
+
+**Form data is NOT encryption.** These two request bodies are equally readable by anyone who can see the traffic:
+
+```text
+Content-Type: application/x-www-form-urlencoded
+username=ali%40example.com&password=a-long-secret-phrase
+
+Content-Type: application/json
+{"username": "ali@example.com", "password": "a-long-secret-phrase"}
+```
+
+Form encoding only escapes special characters (`@` → `%40`). The password is still plain text inside the request.
+
+**What actually protects the password is HTTPS (TLS).** It encrypts the whole request (URL path, headers, body) between the phone and the server, whatever the body format. Rules:
+
+- Production: HTTPS only. Never plain `http://` for anything carrying a password or token.
+- Local development (`http://10.0.2.2:8001`) is fine, because the traffic never leaves your machine.
+- The server receives the plain password over TLS, hashes it, and compares hashes. The password is never stored.
+
+**So why form data at all?** It's a convention from the **OAuth2 standard** (RFC 6749, "Resource Owner Password Credentials" grant). The standard's token endpoint takes `application/x-www-form-urlencoded` with fields `username` and `password`, and returns `access_token` / `token_type`. Following it gets us:
+
+| Benefit | Why it matters |
+| --- | --- |
+| FastAPI built-ins | `OAuth2PasswordRequestForm` and `OAuth2PasswordBearer` work with no custom code |
+| Swagger "Authorize" button | It speaks OAuth2: it POSTs form data and reads `access_token` |
+| Standard clients | OAuth2 libraries (and future third-party clients) already know this format |
+
+**JSON login is also perfectly normal.** Many APIs you've consumed as a mobile developer use `{"email": ..., "password": ...}`. It is **not less secure**; it's just not the OAuth2 standard format. Switching to JSON would mean:
+
+| Impact | Detail |
+| --- | --- |
+| Security | None, either way (HTTPS is what matters) |
+| Swagger | The "Authorize" password form stops working. You'd switch to `HTTPBearer`, which means log in first, then paste the token into Authorize |
+| Standards | No longer OAuth2-compliant (only matters if external OAuth2 clients use the API) |
+| Code | A JSON schema (`LoginRequest`) instead of `OAuth2PasswordRequestForm` |
+| Android | `@Body LoginRequest` instead of `@FormUrlEncoded` + `@Field` |
+
+Calling the form endpoint from Android is one annotation:
+
+```kotlin
+@FormUrlEncoded
+@POST("auth/login")
+suspend fun login(
+    @Field("username") email: String,
+    @Field("password") password: String,
+): TokenResponseDto   // fields: access_token, token_type, expires_in (use @SerialName)
+```
+
+iOS (`URLSession` with an `application/x-www-form-urlencoded` body) and Flutter (`http.post(url, body: {...})` sends form data by default) are equally simple.
+
+If a client team strongly prefers JSON, a common compromise is to keep the standard form endpoint **and** add a JSON one (for example `POST /auth/login/json`) that calls the same `AuthService.login()`.
+
+## 401 vs 403 vs 404 (Phase 2)
+
+| Code | Meaning | SpendWise examples |
+| --- | --- | --- |
+| 401 | Not authenticated: who are you? | No token, bad signature, expired, deleted user, wrong password |
+| 403 | Authenticated but not allowed | Disabled account |
+| 404 | Not found, **or not yours** | Another user's category id (a 403 would confirm it exists) |
+
+A 401 must include `WWW-Authenticate: Bearer`.
+
+## User Enumeration and Timing (Phase 2)
+
+- Same message for "unknown email" and "wrong password": `Incorrect email or password.`
+- Same **time** too: for an unknown email, still run one password hash check (`waste_time_like_a_password_check`), so response times don't reveal which emails exist.
+
+## Ownership / Multi-Tenancy (Phase 2)
+
+- Every owned table: `user_id` FK → `users.id`, `ON DELETE CASCADE`, **indexed** (it's in almost every WHERE).
+- Uniqueness becomes per user: `UNIQUE (user_id, name)`.
+- Repositories have no "get by id" without a `user_id`, and services are built for one user, so forgetting the filter is hard.
+
+## Migrating a Table That Already Has Data (Phase 2)
+
+Autogenerate wrote `add_column(user_id, nullable=False)`, which fails with `NotNullViolation` when rows exist. Use **expand → backfill → contract**:
+
+1. Add the column as nullable.
+2. `UPDATE` every existing row with a value (here: a demo owner).
+3. `ALTER COLUMN ... SET NOT NULL`, then add constraints and the foreign key.
+
+Use raw SQL (`op.execute`) for data steps; migrations shouldn't import app code that will change later. PostgreSQL runs DDL inside a transaction, so a failed migration rolls back completely.
+
 ## Shell Gotchas Met Along The Way (Phase 1)
 
 - zsh does not split `$cmd` into words: `alembic $cmd` with `cmd="upgrade head"` fails.
 - `GID` is a read-only zsh variable (your group id). Don't use it as a variable name.
 - In zsh, quote globs passed to tools: `grep --include='*.py'`.
+- `pytest | tail` hides pytest's exit code: check `${pipestatus[1]}` (zsh) or run pytest on its own before committing. (Phase 2)
+- macOS `sed` has no `\|` alternation in basic regex. Use `sed -E` or Python. (Phase 2)

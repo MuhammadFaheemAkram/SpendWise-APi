@@ -1,5 +1,6 @@
 """
 AccountService: business rules for accounts.
+Created for ONE user, like CategoryService (see its docstring).
 """
 
 import uuid
@@ -7,21 +8,22 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError
-from app.models import Account
+from app.models import Account, User
 from app.repositories import AccountRepository
 from app.schemas import AccountCreate, AccountUpdate
 
 
 class AccountService:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, user: User):
         self.db = db
+        self.user = user
         self.account_repository = AccountRepository(db)
 
     def list_accounts(self) -> list[Account]:
-        return self.account_repository.list_accounts()
+        return self.account_repository.list_accounts(self.user.id)
 
     def get_account(self, account_id: uuid.UUID) -> Account:
-        account = self.account_repository.get_by_id(account_id)
+        account = self.account_repository.get_by_id(self.user.id, account_id)
         if account is None:
             raise NotFoundError(f"Account {account_id} was not found.")
         return account
@@ -30,6 +32,7 @@ class AccountService:
         self._ensure_name_is_free(data.name)
 
         account = Account(
+            user_id=self.user.id,
             name=data.name,
             type=data.type,
             opening_balance=data.opening_balance,
@@ -64,6 +67,6 @@ class AccountService:
         self.db.commit()
 
     def _ensure_name_is_free(self, name: str) -> None:
-        existing = self.account_repository.get_by_name(name)
+        existing = self.account_repository.get_by_name(self.user.id, name)
         if existing is not None:
-            raise ConflictError(f"An account named '{existing.name}' already exists.")
+            raise ConflictError(f"You already have an account named '{existing.name}'.")

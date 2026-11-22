@@ -8,6 +8,11 @@ Account endpoints (all under /api/v1):
     DELETE /accounts/{id}       delete           -> 204
 
 Money fields are JSON strings: {"openingBalance": "3700.00"}.
+
+AUTH (Phase 2): every endpoint here needs `Authorization: Bearer <token>`.
+The service dependency requires the current user, so a missing or invalid
+token answers 401 before any of this code runs, and only the logged-in
+user's accounts are ever visible.
 """
 
 import uuid

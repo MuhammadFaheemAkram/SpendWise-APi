@@ -15,24 +15,32 @@ PostgreSQL NUMERIC(12, 2) <-> Python `Decimal`:
   - exact arithmetic: Decimal("0.10") + Decimal("0.20") == Decimal("0.30")
 """
 
+import uuid
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, Enum, Numeric, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import CheckConstraint, Enum, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.enums import AccountType
+
+if TYPE_CHECKING:
+    from app.models.user import User
 
 
 class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "accounts"
 
     __table_args__ = (
-        UniqueConstraint("name"),  # becomes unique per user in Phase 2
+        UniqueConstraint("user_id", "name"),  # account names are unique PER USER
         # Rules PostgreSQL enforces for ANY writer (API, script, pgAdmin):
         CheckConstraint("opening_balance >= 0", name="opening_balance_not_negative"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_iso_code"),  # ~ = regex match
     )
+
+    # Owner (see Category.user_id for the reasoning).
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
 
     name: Mapped[str] = mapped_column(String(50))
     type: Mapped[AccountType] = mapped_column(Enum(AccountType, name="account_type"))
@@ -44,6 +52,8 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     # ISO 4217 code: "USD", "EUR", "PKR".
     currency: Mapped[str] = mapped_column(String(3), default="USD")
+
+    user: Mapped["User"] = relationship(back_populates="accounts", lazy="raise")
 
     def __repr__(self) -> str:
         return f"<Account {self.name!r} {self.type} {self.opening_balance} {self.currency}>"

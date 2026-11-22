@@ -19,6 +19,15 @@ alembic==1.20.1
 pydantic==2.14.3
 pydantic-settings==2.16.3
 
+# Authentication.
+#   pwdlib[argon2]: password hashing with Argon2 (the current recommendation;
+#                   FastAPI's docs use it). Pulls in argon2-cffi.
+#   PyJWT:          creates and verifies JSON Web Tokens (login tokens).
+#   email-validator: lets Pydantic validate EmailStr (installed by fastapi[standard]).
+pwdlib[argon2]==0.4.2
+PyJWT==2.15.1
+email-validator==2.4.0
+
 # Testing. FastAPI's TestClient is built on httpx.
 pytest==9.2.0
 httpx==0.28.1
