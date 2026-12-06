@@ -46,6 +46,7 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | 7 | Production basics | Per-user settings (which belong on the server), budget start day, streaming CSV + CSV injection, one error format, request IDs + JSON logs, Docker image + Compose (api / worker / migrate / db) | ✅ Done |
 | 8A | Android integration, part 1 | Refresh tokens (rotation, reuse detection, logout); in the app: Retrofit, login, encrypted token storage, silent refresh with an OkHttp Authenticator, the API's error format, BigDecimal money, Room as a cache; categories, accounts, transactions from the server | ✅ Done |
 | 8B | Android integration, part 2 | Budgets, recurring transactions, dashboard and reports from the server; settings sync; remove the app's local maths; cached server answers for offline reading; a data version for refreshing; contract tests | ✅ Done |
+| 9 | Deployment (Render + Neon) | Docker image on Render's free plan, Neon direct connection + connection math, migrations at startup, the scheduler inside a sleeping API (catch-up + idempotency), generated secrets, `tzdata` for the slim image (docs/DEPLOYMENT.md) | ✅ Built, deploy pending |
 
 ### Adjustments made during Phase 1
 
@@ -58,6 +59,6 @@ The plan listed "refuse to delete a category/account that is in use (409)" under
 ## The plan is complete
 
 All 8 phases are done: the SpendWise Android app now runs on this API. Possible next steps:
-- **Here:** refresh-token cleanup job, login rate limiting, an "offline / last updated" hint in the app, CI (tests + Docker build), deployment.
+- **Here:** refresh-token cleanup job, login rate limiting, an "offline / last updated" hint in the app, CI (tests + Docker build). (Deployment: built in Phase 9, see docs/DEPLOYMENT.md.)
 - **Next project** (as planned in "Why SpendWise"): Evently, with **async** FastAPI (`async def` + `AsyncSession`), as decided in Phase 1.
 

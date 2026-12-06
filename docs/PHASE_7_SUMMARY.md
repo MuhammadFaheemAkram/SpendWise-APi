@@ -115,7 +115,7 @@ Any error anywhere
    - that FastAPI 0.163 keeps a `yield` dependency open during a streaming response (it does; the session closes after the last row);
    - that the app runs with runtime-only requirements (a fresh venv without pytest);
    - that the worker stops cleanly on SIGTERM (exit code 0).
-4. **Not verified: Docker.** Docker isn't installed on this Mac, so the image was never built and Compose never ran. The Compose file parses and its shared settings merge correctly, but `python:3.15-slim` and the `postgres:18` volume path are untested until `docker compose up --build` is run.
+4. ~~**Not verified: Docker.**~~ **Verified on 2026-12-06** (deployment phase, docs/DEPLOYMENT.md): the image builds and `docker compose up --build` runs db → migrate → api + worker. Two fixes came out of it: `tzdata` for the slim image's missing old time zone names, and no health check for the `worker` service.
 
 ## Interview Notes
 

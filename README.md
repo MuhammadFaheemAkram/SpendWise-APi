@@ -16,6 +16,7 @@ It is a learning project, built phase by phase:
 | [docs/PHASE_7_SUMMARY.md](docs/PHASE_7_SUMMARY.md) | Production basics: settings, streaming CSV export, one error format, logging + request IDs, Docker |
 | [docs/PHASE_8A_SUMMARY.md](docs/PHASE_8A_SUMMARY.md) | Refresh tokens + the Android app on the real API (login, silent refresh, BigDecimal, Room as a cache) |
 | [docs/PHASE_8B_SUMMARY.md](docs/PHASE_8B_SUMMARY.md) | The app's dashboard, reports, budgets, balances, recurring rules and settings now come from this API |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Production: Render (Docker) + Neon, the job on a sleeping server, the `tzdata` bug |
 | [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md) | All concepts so far (sync vs async, pool sizing, money, UUIDs, enums, ...) |
 
 **Current state: all 8 phases done.** Users register and log in (JWT) and record income/expense transactions, with server-side filtering, search, sorting and pagination. Accounts show live balances, and monthly budgets per category show how much is spent. Both are calculated from transactions, never stored. A dashboard, a monthly report and an income-vs-expense trend are aggregated in SQL, with months in each user's own time zone. Recurring rules (rent, subscriptions) create real transactions on schedule through a background job. The Android app now runs entirely on this API (login with refresh tokens; all its data; the dashboard, reports, budgets and balances calculated here). Production basics: per-user settings (currency, budget start day, time zone), a streaming CSV export, one consistent error format, request-ID logging, and Docker Compose. Everything belongs to a user, and each user only sees their own data.
@@ -51,7 +52,9 @@ spendwise-api/
 ├── scripts/seed_demo_user.py   ← demo user + categories, accounts, 5 transactions, 4 budgets, 2 recurring rules
 ├── scripts/run_recurring.py    ← create due recurring transactions once (the "cron job" way)
 ├── scripts/run_worker.py       ← the scheduler as its own process (the Docker `worker` service)
+├── scripts/start_production.sh ← container start: migrations, then `fastapi run` on $PORT
 ├── Dockerfile, docker-compose.yml, .dockerignore
+├── render.yaml                 ← Render Blueprint: the production server as code
 ├── requirements.txt            ← runtime packages; requirements-dev.txt adds the test tools
 ├── tests/                      ← tests
 └── docs/                       ← roadmap, phase summaries, learning notes
@@ -106,7 +109,7 @@ source .venv/bin/activate
 | Demo user + starter data (safe to repeat) | `python -m scripts.seed_demo_user` |
 | Create due recurring transactions now | `python -m scripts.run_recurring` (the API also does it every hour; turn that off with `RECURRING_SCHEDULER_ENABLED=false`) |
 | JSON logs instead of text | `LOG_JSON=true fastapi dev app/main.py --port 8001` |
-| Everything in Docker (API on 8002, DB on 5433) | `docker compose up --build` (needs Docker Desktop, plus `POSTGRES_PASSWORD` and `JWT_SECRET_KEY` in `.env`) |
+| Everything in Docker (API on 8002, DB on 5433) | `docker compose up --build` (needs Docker running, e.g. `colima start`, plus `POSTGRES_PASSWORD` and `JWT_SECRET_KEY` in `.env`) |
 
 Postgres.app may not start automatically after a reboot. If `/health` reports `"database": "unavailable"`, open Postgres.app.
 
@@ -190,3 +193,7 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
 20. `tests/test_errors_and_logging.py`, `tests/test_settings.py`, `tests/test_export.py`
 21. Phase 8A: `app/core/security.py` (refresh token helpers) → `app/models/refresh_token.py` → `AuthService.refresh` → `tests/test_refresh_tokens.py`; then the Android side: `docs/BACKEND_INTEGRATION.md` in the SpendWise app
 22. `docs/PHASE_2_SUMMARY.md` … `docs/PHASE_8A_SUMMARY.md` and `docs/LEARNING_NOTES.md`
+
+## Deployment (Render + Neon)
+
+The API runs for free on **Render** (from the `Dockerfile`) with **Neon** PostgreSQL. `render.yaml` describes the server. On the free plan, Compose's 4 containers become one web service: migrations run in the start script, and the recurring job runs inside the API and catches up after the service sleeps. Steps, concepts and the production-only `tzdata` bug: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.

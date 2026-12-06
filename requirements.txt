@@ -29,5 +29,12 @@ pwdlib[argon2]==0.4.2
 PyJWT==2.15.1
 email-validator==2.4.0
 
+# Time zone database for Python's `zoneinfo` (users.time_zone, month boundaries).
+# Your Mac has a full one built in, but the Docker image (Debian "trixie" slim)
+# leaves out the OLD names, e.g. "Asia/Calcutta" - which Android phones in
+# India still report. Without this package, registering from such a phone
+# would fail with 422 in production only. zoneinfo uses it automatically.
+tzdata==2026.6
+
 # Testing tools live in requirements-dev.txt (Phase 7), so the production
 # Docker image doesn't carry them.

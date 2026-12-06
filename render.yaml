@@ -1,0 +1,67 @@
+# ---------------------------------------------------------------------------
+# Render "Blueprint": the production server written as a file
+# ("Infrastructure as Code"). Render reads it from GitHub and creates the
+# service exactly as described. Steps: docs/DEPLOYMENT.md.
+#
+# Android analogy: build.gradle for the SERVER - reviewed and versioned in git.
+# Docs: https://render.com/docs/blueprint-spec
+#
+# Locally the system is 4 containers (docker-compose.yml: db, migrate, api,
+# worker). On Render's FREE plan it becomes ONE web service:
+#   db       -> Neon (managed PostgreSQL, free)        DATABASE_URL below
+#   migrate  -> inside the start script (free plan has no pre-deploy step)
+#   api      -> this web service
+#   worker   -> the scheduler thread inside the API (free plan has no
+#               background workers; RECURRING_SCHEDULER_ENABLED=true)
+# ---------------------------------------------------------------------------
+services:
+  - type: web                      # answers HTTP
+    name: spendwise-api            # -> https://spendwise-api.onrender.com (or with a suffix if taken)
+    runtime: docker                # Render builds ./Dockerfile and runs the image
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free                     # 512 MB RAM, 0.1 CPU, sleeps after 15 min without traffic
+    region: frankfurt              # create the Neon project in AWS Frankfurt too
+    branch: main
+
+    # No start command: the image's CMD runs scripts/start_production.sh
+    # (alembic upgrade head, then fastapi run on 0.0.0.0:$PORT).
+
+    # Render switches traffic to a new deploy only after this answers 200.
+    # /health also checks the database connection.
+    healthCheckPath: /health
+
+    # Every push to `main` redeploys.
+    autoDeploy: true
+
+    envVars:
+      # sync: false -> a SECRET: not stored in this file; Render asks for it
+      # when you create the Blueprint. Paste Neon's DIRECT connection string
+      # (host WITHOUT "-pooler"), exactly as Neon shows it (postgresql://...);
+      # config.py adds the "+psycopg" driver part.
+      - key: DATABASE_URL
+        sync: false
+
+      # Signs login tokens. Render generates a random 256-bit value once,
+      # when the service is created (44 characters; config.py requires 32+).
+      # Changing it later logs every user out (all tokens become invalid).
+      - key: JWT_SECRET_KEY
+        generateValue: true
+
+      # ONE worker process: the free instance has 0.1 CPU and 512 MB, and
+      # one process = at most 20 + 20 = 40 database connections on Neon.
+      - key: WEB_CONCURRENCY
+        value: "1"
+
+      # No separate worker on the free plan, so the API runs the hourly
+      # recurring-transaction job itself. While the service sleeps the job
+      # can't run, but it runs immediately at every start and catches up
+      # (generate_due() creates every occurrence that is due, exactly once).
+      - key: RECURRING_SCHEDULER_ENABLED
+        value: "true"
+
+      # One JSON object per log line: easy to search in Render's log view.
+      - key: LOG_JSON
+        value: "true"
+      - key: LOG_LEVEL
+        value: "INFO"

@@ -61,6 +61,12 @@ services:
       <<: *app-env
       # The worker service runs the job; the API only answers requests.
       RECURRING_SCHEDULER_ENABLED: "false"
+      # The image's start script (scripts/start_production.sh) would also run
+      # the migrations; here the `migrate` service already did that.
+      RUN_MIGRATIONS: "false"
+      # 2 worker processes (2 x 40 connections, fine for the local database).
+      # Render uses 1 (render.yaml).
+      WEB_CONCURRENCY: "2"
     ports:
       - "8002:8000"
     depends_on:
@@ -71,6 +77,10 @@ services:
   worker:
     build: .
     command: ["python", "-m", "scripts.run_worker"]
+    # The image's HEALTHCHECK calls /health, but the worker serves no HTTP, so
+    # Docker would mark it "unhealthy" forever. Switch it off for this service.
+    healthcheck:
+      disable: true
     environment:
       <<: *app-env
     depends_on:
