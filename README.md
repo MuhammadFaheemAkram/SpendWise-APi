@@ -16,6 +16,7 @@ It is a learning project, built phase by phase:
 | [docs/PHASE_7_SUMMARY.md](docs/PHASE_7_SUMMARY.md) | Production basics: settings, streaming CSV export, one error format, logging + request IDs, Docker |
 | [docs/PHASE_8A_SUMMARY.md](docs/PHASE_8A_SUMMARY.md) | Refresh tokens + the Android app on the real API (login, silent refresh, BigDecimal, Room as a cache) |
 | [docs/PHASE_8B_SUMMARY.md](docs/PHASE_8B_SUMMARY.md) | The app's dashboard, reports, budgets, balances, recurring rules and settings now come from this API |
+| [docs/DEPLOY_EC2.md](docs/DEPLOY_EC2.md) | AWS EC2: creating the instance, all deployment options, systemd + Nginx + HTTPS, the 1 GB memory budget |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Production: Render (Docker) + Neon, the job on a sleeping server, the `tzdata` bug |
 | [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md) | All concepts so far (sync vs async, pool sizing, money, UUIDs, enums, ...) |
 
@@ -55,6 +56,7 @@ spendwise-api/
 ├── scripts/start_production.sh ← container start: migrations, then `fastapi run` on $PORT
 ├── Dockerfile, docker-compose.yml, .dockerignore
 ├── render.yaml                 ← Render Blueprint: the production server as code
+├── deploy/ec2/                 ← AWS EC2: setup_server.sh, deploy.sh, systemd units, Nginx site, secrets template
 ├── requirements.txt            ← runtime packages; requirements-dev.txt adds the test tools
 ├── tests/                      ← tests
 └── docs/                       ← roadmap, phase summaries, learning notes
@@ -197,3 +199,13 @@ curl -X POST http://127.0.0.1:8001/api/v1/accounts \
 ## Deployment (Render + Neon)
 
 The API runs for free on **Render** (from the `Dockerfile`) with **Neon** PostgreSQL. `render.yaml` describes the server. On the free plan, Compose's 4 containers become one web service: migrations run in the start script, and the recurring job runs inside the API and catches up after the service sleeps. Steps, concepts and the production-only `tzdata` bug: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
+
+## Deployment (AWS EC2)
+
+The same API on an EC2 instance (Ubuntu, `t3.micro`): Nginx with HTTPS in front of the API, the API and the worker as systemd services, and the Neon database shared with Render. One-time setup is `deploy/ec2/setup_server.sh`. After that every deploy is one command from your Mac:
+
+```bash
+ssh spendwise-ec2 'sudo bash /opt/spendwise/spendwise-api/deploy/ec2/deploy.sh'
+```
+
+How to create the instance, the 7 ways to deploy to EC2 (and which fit in 1 GB), and the concepts are in **[docs/DEPLOY_EC2.md](docs/DEPLOY_EC2.md)**.

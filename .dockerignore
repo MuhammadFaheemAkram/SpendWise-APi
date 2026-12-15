@@ -10,3 +10,5 @@ docs/
 .idea/
 .vscode/
 .DS_Store
+# Server setup files (EC2), not part of the image
+deploy/

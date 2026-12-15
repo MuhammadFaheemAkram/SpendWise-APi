@@ -1,0 +1,40 @@
+# ---------------------------------------------------------------------------
+# systemd unit for the SpendWise WORKER on EC2: the hourly recurring-
+# transaction job as its own process (scripts/run_worker.py), exactly like
+# the `worker` service in docker-compose.yml.
+#
+# On Render's free plan the job had to live inside the API. On our own
+# server we can split them again: restarting or overloading the API never
+# delays the job, and the job never slows down requests.
+#
+#   sudo systemctl status spendwise-worker
+#   sudo journalctl -u spendwise-worker -f
+# ---------------------------------------------------------------------------
+
+[Unit]
+Description=SpendWise worker (recurring transactions)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=spendwise
+Group=spendwise
+WorkingDirectory=/opt/spendwise/spendwise-api
+EnvironmentFile=/etc/spendwise/spendwise.env
+Environment=PATH=/opt/spendwise/spendwise-api/.venv/bin:/usr/local/bin:/usr/bin:/bin
+
+# run_worker.py starts the scheduler (runs now, then every hour) and stops
+# cleanly on SIGTERM, which is what `systemctl stop` sends.
+ExecStart=/opt/spendwise/spendwise-api/.venv/bin/python -m scripts.run_worker
+
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

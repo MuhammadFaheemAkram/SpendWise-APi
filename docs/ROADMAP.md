@@ -47,6 +47,7 @@ Suggested order afterwards: Evently (transactions, concurrency, roles) → Momen
 | 8A | Android integration, part 1 | Refresh tokens (rotation, reuse detection, logout); in the app: Retrofit, login, encrypted token storage, silent refresh with an OkHttp Authenticator, the API's error format, BigDecimal money, Room as a cache; categories, accounts, transactions from the server | ✅ Done |
 | 8B | Android integration, part 2 | Budgets, recurring transactions, dashboard and reports from the server; settings sync; remove the app's local maths; cached server answers for offline reading; a data version for refreshing; contract tests | ✅ Done |
 | 9 | Deployment (Render + Neon) | Docker image on Render's free plan, Neon direct connection + connection math, migrations at startup, the scheduler inside a sleeping API (catch-up + idempotency), generated secrets, `tzdata` for the slim image (docs/DEPLOYMENT.md) | ✅ Built, deploy pending |
+| 10 | Deployment on AWS EC2 | IaaS vs PaaS, security groups, Elastic IP, systemd units (API + worker), Nginx reverse proxy + Let's Encrypt, least privilege + sandboxing, swap/OOM on 1 GB, migrations as a deploy step, IMDSv2, the 7 ways to deploy to EC2 (docs/DEPLOY_EC2.md) | ✅ Built, deploy pending |
 
 ### Adjustments made during Phase 1
 
