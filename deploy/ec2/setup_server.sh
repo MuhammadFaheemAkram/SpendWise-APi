@@ -45,6 +45,13 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
+# Work from "/" (readable by everyone), NOT from the folder you started me in.
+# Commands below run as the `spendwise` user and inherit this directory.
+# Started from /home/ubuntu (private on Ubuntu: drwxr-x---), `uv` failed with
+# "failed to open file /home/ubuntu/uv.toml: Permission denied", because it
+# looks for a config file in the current directory.
+cd /
+
 # ---------------------------------------------------------------- 1. packages
 step "1/9 System updates and packages (git, nginx, certbot)"
 export DEBIAN_FRONTEND=noninteractive   # never stop to ask questions

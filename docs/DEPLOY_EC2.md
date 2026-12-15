@@ -306,10 +306,12 @@ Certbot asks Let's Encrypt for a certificate. Let's Encrypt asks for a random fi
 | Symptom | Cause | Fix |
 |---|---|---|
 | `ssh: ... Permission denied (publickey)` | wrong key, user or key permissions | `chmod 400` the .pem; user is `ubuntu` on Ubuntu (`ec2-user` on Amazon Linux) |
+| setup: `failed to open file /home/ubuntu/uv.toml: Permission denied` | the script ran uv as `spendwise` inside your private home folder (fixed: the scripts now `cd /` first) | download the latest `setup_server.sh` and run it again; it continues where it stopped |
 | `ssh: ... Operation timed out` | security group SSH rule is for an old IP (your home IP changed) | EC2 → Security groups → edit the SSH rule → **My IP** |
 | Browser/curl can't connect at all | port 80/443 not open, or the wrong IP | check the security group and the Elastic IP association |
 | `502 Bad Gateway` | Nginx is up, the API isn't | `sudo journalctl -u spendwise-api -n 50` (usually a bad `DATABASE_URL` or `JWT_SECRET_KEY`) |
 | deploy.sh: `Not possible to fast-forward` | someone edited files on the server | `sudo -u spendwise git -C /opt/spendwise/spendwise-api status`, then discard with `sudo -u spendwise git -C /opt/spendwise/spendwise-api checkout -- .` (never edit code on the server) |
+| deploy.sh step 3: `database_url Field required` although the file has it | an older `deploy.sh` loaded the file with bash, and the `&` in Neon's URL (`&channel_binding=require`) made bash set it in a background process only | fixed: migrations now run through `systemd-run` with the same env file as the services. Pull the fix (`git pull` in step 1 of the next deploy) |
 | deploy.sh: placeholder values | secrets not filled in | `sudo nano /etc/spendwise/spendwise.env` |
 | certbot: `Timeout during connect` / `unauthorized` | port 80 closed, or the name doesn't point at this IP | open 80. The sslip name must contain the **Elastic IP** |
 | certbot: `too many certificates already issued` | Let's Encrypt rate limit on the shared sslip.io name | try `nip.io` instead (same idea), or use your own domain |

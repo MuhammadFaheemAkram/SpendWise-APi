@@ -32,6 +32,14 @@ if [ "$(id -u)" -ne 0 ]; then
     echo "Run me with sudo: sudo bash $0"
     exit 1
 fi
+
+# Work from "/" (readable by everyone), NOT from the folder you started me in.
+# Commands below run as the `spendwise` user and inherit this directory.
+# Started from /home/ubuntu (private on Ubuntu: drwxr-x---), `uv` failed with
+# "failed to open file /home/ubuntu/uv.toml: Permission denied", because it
+# looks for a config file in the current directory.
+cd /
+
 if grep -q "paste-a-generated-value-here\|ep-xxxx" "$ENV_FILE"; then
     echo "$ENV_FILE still has placeholder values. Fill it in first: sudo nano $ENV_FILE"
     exit 1
@@ -61,8 +69,22 @@ echo "Done."
 # Here and not in the start script: with the API split into a service and a
 # worker, exactly ONE place should migrate, and BEFORE the new code starts.
 step "3/5 Database migrations"
-# set -a = export every variable the env file defines, so alembic sees them.
-as_app bash -c "set -a; . '$ENV_FILE'; set +a; cd '$APP_DIR' && .venv/bin/alembic upgrade head"
+# systemd-run = run this one command the way systemd runs our services: same
+# user, same folder, and the env file read by SYSTEMD's parser.
+#
+# Why not `set -a; . $ENV_FILE` in bash? Bash would treat the file as a
+# script. Neon's URL ends in "?sslmode=require&channel_binding=require", and
+# in bash "&" means "run in the background": DATABASE_URL was silently set in
+# a background process only, and alembic failed with "database_url Field
+# required". (A "$" in a password would break it too.) systemd reads the file
+# as plain KEY=value lines, so the migration now sees exactly what the API sees.
+#   --wait --pipe  wait for it, show its output here, return its exit code
+#   --collect      clean up the temporary unit even if it fails
+systemd-run --quiet --wait --pipe --collect \
+    --uid="$APP_USER" --gid="$APP_USER" \
+    --working-directory="$APP_DIR" \
+    --property=EnvironmentFile="$ENV_FILE" \
+    "$APP_DIR/.venv/bin/alembic" upgrade head
 
 # --------------------------------------------------------------- 4. restart
 step "4/5 Restart the services"
