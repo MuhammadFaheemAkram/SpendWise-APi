@@ -155,14 +155,20 @@ if [ -z "${DOMAIN:-}" ]; then
         exit 1
     fi
     DOMAIN="${public_ip//./-}.sslip.io"   # 3.120.45.6 -> 3-120-45-6.sslip.io
+    # sslip.io also understands the dotted spelling (3.120.45.6.sslip.io).
+    # Nginx answers to BOTH, so `certbot --nginx -d` finds this site with
+    # either one. (With only the dashed name, a certificate requested for the
+    # dotted name failed: "Could not automatically find a matching server block".)
+    SERVER_NAMES="$DOMAIN ${public_ip}.sslip.io"
 fi
+SERVER_NAMES="${SERVER_NAMES:-$DOMAIN}"
 SITE=/etc/nginx/sites-available/spendwise
 if [ -f "$SITE" ]; then
     # Certbot adds the HTTPS part to this file, so never overwrite it.
     echo "Site exists (not touched). To change the domain: delete $SITE and run me again."
 else
-    sed "s/__DOMAIN__/$DOMAIN/g" "$APP_DIR/deploy/ec2/nginx-spendwise.conf" > "$SITE"
-    echo "Created the site for $DOMAIN."
+    sed "s/__DOMAIN__/$SERVER_NAMES/g" "$APP_DIR/deploy/ec2/nginx-spendwise.conf" > "$SITE"
+    echo "Created the site for: $SERVER_NAMES"
 fi
 ln -sf "$SITE" /etc/nginx/sites-enabled/spendwise
 rm -f /etc/nginx/sites-enabled/default        # Ubuntu's "Welcome to nginx" page
