@@ -146,9 +146,10 @@ So the truth about Docker on 1 GB:
 | `deploy/ec2/deploy.sh` | **Every deploy:** `git pull --ff-only` → `uv pip install` → `alembic upgrade head` → restart both services → wait for `/health` (shows the logs and fails if unhealthy) |
 | `deploy/ec2/spendwise-api.service` | systemd unit: the API on `127.0.0.1:8000`, restart on crash, start at boot, sandboxed |
 | `deploy/ec2/spendwise-worker.service` | systemd unit: `python -m scripts.run_worker` (the hourly job as its own process again) |
-| `deploy/ec2/nginx-spendwise.conf` | Reverse proxy + forwarded headers; certbot adds HTTPS to it |
+| `deploy/ec2/nginx-apis.conf` | The ONE Nginx site shared by every API on the server (`/etc/nginx/sites-available/apis`); certbot adds HTTPS to it |
+| `deploy/ec2/nginx-location-spendwise.conf` | SpendWise's path in that site: `/spendwise/` → `127.0.0.1:8000` + forwarded headers (`/etc/nginx/apis.d/spendwise.conf`) |
 | `deploy/ec2/spendwise.env.example` | Template for the secrets file on the server |
-| `scripts/start_production.sh` | Now also reads `HOST` (EC2: `127.0.0.1`) — still the one start command for Docker, Render and EC2 |
+| `scripts/start_production.sh` | Now also reads `HOST` (EC2: `127.0.0.1`) and `ROOT_PATH` (EC2: `/spendwise`) — still the one start command for Docker, Render and EC2 |
 
 ### Verified locally (a systemd Ubuntu 24.04 container standing in for EC2)
 
@@ -202,7 +203,7 @@ Save with Ctrl+O, Enter, Ctrl+X.
 sudo bash /opt/spendwise/spendwise-api/deploy/ec2/deploy.sh
 ```
 
-→ `Healthy: {"status":"ok","database":"ok"}`. Try it from your Mac: `http://3-120-45-6.sslip.io/docs`.
+→ `Healthy: {"status":"ok","database":"ok"}`. Try it from your Mac: `http://3-120-45-6.sslip.io/spendwise/docs`.
 
 **5. HTTPS (Let's Encrypt, free, renews itself):**
 
@@ -215,7 +216,7 @@ Certbot asks for your email and for you to accept Let's Encrypt's terms (answer 
 **6. Check from your Mac:**
 
 ```bash
-curl https://3-120-45-6.sslip.io/health
+curl https://3-120-45-6.sslip.io/spendwise/health
 ```
 
 ---
@@ -244,6 +245,53 @@ Day-to-day commands on the server:
 
 ---
 
+## 🧩 Several APIs on one server
+
+One instance, one domain, one HTTPS certificate, **one path per API**:
+
+```
+https://3-120-45-6.sslip.io/spendwise/...      ──► spendwise-api      127.0.0.1:8000
+https://3-120-45-6.sslip.io/movieexplorer/...  ──► movieexplorer-api  127.0.0.1:8001
+```
+
+| Piece | Shared or per API | Where |
+|---|---|---|
+| Nginx site + HTTPS certificate | shared | `/etc/nginx/sites-available/apis` (from `nginx-apis.conf`, in every API's repo; the first setup creates it) |
+| The path → port rule | per API | `/etc/nginx/apis.d/<api>.conf` (from `nginx-location-<api>.conf`, replaced on every setup run) |
+| System user, code folder, venv, secrets file, systemd unit(s), port | per API | `spendwise` · `/opt/spendwise/...` · `/etc/spendwise/...` · 8000 |
+| uv + Python 3.15, swap, Nginx, certbot | shared | installed once, skipped after |
+
+**How the path works.** Nginx strips the prefix (`proxy_pass http://127.0.0.1:8000/;`, the trailing `/` does it), so the API still sees `/health`, `/docs`, `/api/v1/...` and no route changes. The unit sets `ROOT_PATH=/spendwise` (`fastapi run --root-path`), so the URLs the app builds itself include the prefix: Swagger loads `/spendwise/openapi.json`, and redirects go to `/spendwise/...`.
+
+**Why paths and not one subdomain per API?** With sslip.io there's one name per IP, and one certificate covers it. Subdomains (`spendwise.example.com`, `movies.example.com`) need your own domain and a certificate per name (or a wildcard); switch later by giving each API its own `server { }` block.
+
+**Ports:** SpendWise 8000, MovieExplorer 8001, the next API 8002. (On your Mac it's the other way round, see `app/main.py`; that doesn't matter on the server.)
+
+**Memory:** one API process is about 150 MB (see `spendwise-api.service`). Two APIs plus the SpendWise worker should fit in the 1 GB `t3.micro` with the 2 GB swap as a safety net; check `free -h` after adding one, and before adding a third.
+
+### Upgrading this server from the single-API setup
+
+Before, SpendWise answered on `/` through its own site `/etc/nginx/sites-available/spendwise`. Once this change is on `main`:
+
+```bash
+ssh spendwise-ec2
+curl -fsSLO https://raw.githubusercontent.com/MuhammadFaheemAkram/SpendWise-APi/main/deploy/ec2/setup_server.sh
+sudo bash setup_server.sh
+```
+
+It updates the code first (so the new unit and Nginx files are used), creates the shared site with the **same domain**, moves the old site to `/etc/nginx/spendwise-single-site.bak`, puts the existing HTTPS certificate back in (`certbot --reinstall`, no new certificate, no questions) and redeploys. Then:
+
+- `https://<domain>/spendwise/health` → `{"status":"ok","database":"ok"}`
+- **The apps' base URL changes** from `https://<domain>/` to `https://<domain>/spendwise/` (Android release build, iOS Release config). The old URLs now return 404.
+
+To undo: `sudo rm /etc/nginx/sites-enabled/apis && sudo mv /etc/nginx/spendwise-single-site.bak /etc/nginx/sites-available/spendwise && sudo ln -s /etc/nginx/sites-available/spendwise /etc/nginx/sites-enabled/ && sudo systemctl reload nginx`, then remove the `ROOT_PATH` line from `/etc/systemd/system/spendwise-api.service` and `sudo systemctl daemon-reload && sudo systemctl restart spendwise-api`.
+
+### Adding the next API
+
+MovieExplorer-APi's `deploy/ec2/` is the template: copy `setup_server.sh`, `deploy.sh`, `nginx-apis.conf`, and adapt the location file, unit and secrets template (name, user, port, path). Its setup refuses to run while the old single-API SpendWise site is still enabled, so the order is always: SpendWise upgrade first, then the others.
+
+---
+
 ## 🧠 Backend Concepts Demonstrated
 
 ### 1. PaaS vs IaaS: who does what
@@ -264,7 +312,7 @@ It's checked **before** traffic reaches the instance. It's stateful (replies to 
 
 ### 3. Reverse proxy
 
-Nginx terminates TLS and forwards plain HTTP to `127.0.0.1:8000`, with `X-Forwarded-For` / `X-Forwarded-Proto` so the app knows the real client and scheme. Later it can host **several APIs on one instance**, one `server { }` block per domain, each pointing at its own port. That's how the other backends can share this box.
+Nginx terminates TLS and forwards plain HTTP to `127.0.0.1:8000`, with `X-Forwarded-For` / `X-Forwarded-Proto` so the app knows the real client and scheme. It also hosts **several APIs on one instance**, one path each: see [Several APIs on one server](#-several-apis-on-one-server).
 
 ### 4. systemd: the server's process manager
 
@@ -314,7 +362,7 @@ Certbot asks Let's Encrypt for a certificate. Let's Encrypt asks for a random fi
 | deploy.sh step 3: `database_url Field required` although the file has it | an older `deploy.sh` loaded the file with bash, and the `&` in Neon's URL (`&channel_binding=require`) made bash set it in a background process only | fixed: migrations now run through `systemd-run` with the same env file as the services. Pull the fix (`git pull` in step 1 of the next deploy) |
 | deploy.sh: placeholder values | secrets not filled in | `sudo nano /etc/spendwise/spendwise.env` |
 | certbot: `Timeout during connect` / `unauthorized` | port 80 closed, or the name doesn't point at this IP | open 80. The sslip name must contain the **Elastic IP** |
-| certbot: `Could not automatically find a matching server block` | the name in `-d` isn't in the site's `server_name` (e.g. `3.25.166.217.sslip.io` with dots vs the site's `3-25-166-217.sslip.io`) | put that name in `server_name` in `/etc/nginx/sites-available/spendwise`, `sudo nginx -t && sudo systemctl reload nginx`, then `sudo certbot install --cert-name <name> --redirect` (new servers: setup now adds both spellings) |
+| certbot: `Could not automatically find a matching server block` | the name in `-d` isn't in the site's `server_name` (e.g. `3.25.166.217.sslip.io` with dots vs the site's `3-25-166-217.sslip.io`) | put that name in `server_name` in `/etc/nginx/sites-available/apis`, `sudo nginx -t && sudo systemctl reload nginx`, then `sudo certbot install --cert-name <name> --redirect` (new servers: setup now adds both spellings) |
 | certbot: `too many certificates already issued` | Let's Encrypt rate limit on the shared sslip.io name | try `nip.io` instead (same idea), or use your own domain |
 | Every request is slow (> 1 s) | server and database in different regions | both in Frankfurt (see "Your current instance is in Sydney") |
 | Process killed, `Out of memory` in `dmesg` | RAM exhausted | check swap (`free -h`) and keep `WEB_CONCURRENCY=1`. Don't build Docker images on the box |
@@ -342,7 +390,7 @@ Certbot asks Let's Encrypt for a certificate. Let's Encrypt asks for a random fi
 - [ ] My instance is in Frankfurt, `t3.micro`, Ubuntu, credit spec Standard, 20 GB, with an Elastic IP, and the Sydney test instance is gone.
 - [ ] My security group allows only 22 (my IP), 80 and 443.
 - [ ] I ran `setup_server.sh` and `deploy.sh`, and `/health` says the database is `ok`.
-- [ ] I have HTTPS with certbot and can open `/docs` over https.
+- [ ] I have HTTPS with certbot and can open `/spendwise/docs` over https.
 - [ ] I can read logs with `journalctl` and restart a service with `systemctl`.
 - [ ] I can explain why the API listens on 127.0.0.1 and runs as `spendwise`.
 - [ ] I set a Budget alert and know where to see my remaining credits.
@@ -353,7 +401,7 @@ Certbot asks Let's Encrypt for a certificate. Let's Encrypt asks for a random fi
 1. **GitHub Actions auto-deploy (next):** tests → `deploy.sh` on push to `main`. Decide how CI reaches the box: SSH with the key as a GitHub secret (SSH must then be open wider), or **AWS Systems Manager Run Command** (no inbound SSH at all).
 2. **Docker on EC2:** build in CI → GHCR/ECR → `docker compose pull && up -d` with the API + worker containers. Compare it with this setup.
 3. **Zero-downtime deploys:** two API processes on two ports, with Nginx `upstream` + restarting them one after the other.
-4. **More APIs on the same instance:** one Nginx `server` block + one systemd unit pair + one system user per API. The async APIs with arq workers also need Redis (≈ 10–30 MB).
+4. **More APIs on the same instance:** done with paths (see [Several APIs on one server](#-several-apis-on-one-server)); MovieExplorer is the second one. The async APIs with arq workers also need Redis (≈ 10–30 MB).
 5. **RDS (PostgreSQL)** instead of Neon, in the same region, inside the VPC.
 6. **Apps → this URL:** the Android release build and iOS Release config point at the HTTPS name (on `feature/api-binding`).
 7. **Monitoring:** CloudWatch agent (memory/disk metrics + alarms), plus an uptime check on `/health`.
