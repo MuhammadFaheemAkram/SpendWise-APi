@@ -35,9 +35,14 @@ EnvironmentFile=/etc/spendwise/spendwise.env
 #   RUN_MIGRATIONS=false deploy.sh runs them ONCE per deploy, before the restart
 #   RECURRING_SCHEDULER_ENABLED=false  spendwise-worker.service runs the job
 #   WEB_CONCURRENCY=1    1 process = at most 40 Neon connections, ~150 MB RAM
+#   PORT=8000            each API on this server has its own port (MovieExplorer: 8001)
+#   ROOT_PATH=/spendwise Nginx serves us at https://<domain>/spendwise/ and strips
+#                        the prefix; this tells the app, so the URLs it builds
+#                        (Swagger's openapi.json, redirects) include it
 Environment=PATH=/opt/spendwise/spendwise-api/.venv/bin:/usr/local/bin:/usr/bin:/bin
 Environment=HOST=127.0.0.1
 Environment=PORT=8000
+Environment=ROOT_PATH=/spendwise
 Environment=RUN_MIGRATIONS=false
 Environment=RECURRING_SCHEDULER_ENABLED=false
 Environment=WEB_CONCURRENCY=1

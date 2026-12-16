@@ -7,8 +7,9 @@
 #   docker compose (local) the `migrate` service already ran the migrations,
 #                         so compose sets RUN_MIGRATIONS=false, WEB_CONCURRENCY=2
 #   AWS EC2 (systemd)     deploy/ec2/deploy.sh runs the migrations, so the
-#                         unit sets RUN_MIGRATIONS=false and HOST=127.0.0.1
-#                         (only Nginx on the same machine may talk to us)
+#                         unit sets RUN_MIGRATIONS=false, HOST=127.0.0.1
+#                         (only Nginx on the same machine may talk to us) and
+#                         ROOT_PATH=/spendwise (Nginx serves us under that path)
 #
 # Locally without Docker you keep using `fastapi dev app/main.py --port 8001`.
 # ---------------------------------------------------------------------------
@@ -37,15 +38,20 @@ fi
 #                                threads + 20+20 DB connections + its own
 #                                scheduler thread. Render free = 0.1 CPU and
 #                                512 MB, so 1 is the right number there.
+#    --root-path $ROOT_PATH      the path prefix a proxy serves us under. EC2:
+#                                "/spendwise" (Nginx strips it, the app still
+#                                needs it for Swagger and redirects). Empty
+#                                everywhere else.
 #    --forwarded-allow-ips "*"   trust Render's proxy headers (it terminates
 #                                HTTPS and forwards plain HTTP to us), so the
 #                                app knows the request was really https://.
 #    exec                        replace this shell with the server, so the
 #                                stop signal (SIGTERM) reaches it directly and
 #                                it shuts down gracefully (scheduler included).
-echo "Starting the API on ${HOST:-0.0.0.0}:${PORT:-8000} with ${WEB_CONCURRENCY:-1} worker(s)..."
+echo "Starting the API on ${HOST:-0.0.0.0}:${PORT:-8000}${ROOT_PATH:+ (root path $ROOT_PATH)} with ${WEB_CONCURRENCY:-1} worker(s)..."
 exec fastapi run app/main.py \
     --host "${HOST:-0.0.0.0}" \
     --port "${PORT:-8000}" \
+    --root-path "${ROOT_PATH:-}" \
     --workers "${WEB_CONCURRENCY:-1}" \
     --forwarded-allow-ips "*"

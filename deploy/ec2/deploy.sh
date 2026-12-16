@@ -93,12 +93,16 @@ echo "Restarted spendwise-api and spendwise-worker."
 
 # ---------------------------------------------------------------- 5. health
 step "5/5 Health check"
-for attempt in $(seq 1 30); do
+for _ in $(seq 1 30); do
     if body=$(curl -sf "$HEALTH_URL"); then
-        if echo "$body" | grep -q '"database":"ok"'; then
+        if grep -q '"database":"ok"' <<< "$body"; then
             echo "Healthy: $body"
             echo
             echo "Deployed $after. Logs: sudo journalctl -u spendwise-api -f"
+            domain=$(grep -m1 -o 'server_name [^;]*' /etc/nginx/sites-available/apis 2>/dev/null | awk '{print $2}' || true)
+            if [ -n "$domain" ]; then
+                echo "Public URL: https://$domain/spendwise/   (docs: /spendwise/docs)"
+            fi
             exit 0
         fi
     fi

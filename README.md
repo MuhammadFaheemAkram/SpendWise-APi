@@ -56,7 +56,7 @@ spendwise-api/
 ├── scripts/start_production.sh ← container start: migrations, then `fastapi run` on $PORT
 ├── Dockerfile, docker-compose.yml, .dockerignore
 ├── render.yaml                 ← Render Blueprint: the production server as code
-├── deploy/ec2/                 ← AWS EC2: setup_server.sh, deploy.sh, systemd units, Nginx site, secrets template
+├── deploy/ec2/                 ← AWS EC2: setup_server.sh, deploy.sh, systemd units, shared Nginx site + /spendwise path, secrets template
 ├── requirements.txt            ← runtime packages; requirements-dev.txt adds the test tools
 ├── tests/                      ← tests
 └── docs/                       ← roadmap, phase summaries, learning notes
@@ -202,7 +202,7 @@ The API runs for free on **Render** (from the `Dockerfile`) with **Neon** Postgr
 
 ## Deployment (AWS EC2)
 
-The same API on an EC2 instance (Ubuntu, `t3.micro`): Nginx with HTTPS in front of the API, the API and the worker as systemd services, and the Neon database shared with Render. One-time setup is `deploy/ec2/setup_server.sh`. After that every deploy is one command from your Mac:
+The same API on an EC2 instance (Ubuntu, `t3.micro`): Nginx with HTTPS in front of the API, the API and the worker as systemd services, and the Neon database shared with Render. Several APIs share the instance, one path each: SpendWise is at **`https://<domain>/spendwise/`** (MovieExplorer at `/movieexplorer/`). One-time setup is `deploy/ec2/setup_server.sh`. After that every deploy is one command from your Mac:
 
 ```bash
 ssh spendwise-ec2 'sudo bash /opt/spendwise/spendwise-api/deploy/ec2/deploy.sh'
