@@ -167,37 +167,57 @@ SITE=/etc/nginx/sites-available/apis
 OLD_SITE=/etc/nginx/sites-available/spendwise   # before: one site = one API on "/"
 LOCATION_FILE="/etc/nginx/apis.d/$APP_PATH.conf"
 
-# The first name after `server_name` in an Nginx file.
-server_name_of() { grep -m1 -o 'server_name [^;]*' "$1" | awk '{print $2}'; }
+# All the names after `server_name` (first server block) in an Nginx file.
+server_names_of() { grep -m1 -oE 'server_name[[:space:]]+[^;]+' "$1" | awk '{$1=""; sub(/^ +/, ""); print}'; }
 
-# 8a. Which domain? Keep the one this server already uses, if any.
-if [ -z "${DOMAIN:-}" ]; then
-    if [ -f "$SITE" ]; then
-        DOMAIN=$(server_name_of "$SITE")
-    elif [ -f "$OLD_SITE" ]; then
-        DOMAIN=$(server_name_of "$OLD_SITE")
-    else
-        # Ask the instance metadata service (IMDSv2: get a token first, then use it).
-        # 169.254.169.254 is only reachable from inside the instance.
-        token=$(curl -sf -X PUT "http://169.254.169.254/latest/api/token" \
-            -H "X-aws-ec2-metadata-token-ttl-seconds: 60" || true)
-        public_ip=$(curl -sf -H "X-aws-ec2-metadata-token: $token" \
-            "http://169.254.169.254/latest/meta-data/public-ipv4" || true)
-        if [ -z "$public_ip" ]; then
-            echo "Couldn't read the public IP. Run again with DOMAIN=... in front of bash."
-            exit 1
+# sslip.io understands the IP with dashes (3-120-45-6.sslip.io) and with dots
+# (3.120.45.6.sslip.io). Nginx answers to BOTH, so `certbot --nginx -d` finds
+# the site with either one. (With only the dashed name, a certificate asked
+# for the dotted name failed: "Could not automatically find a matching server
+# block".) This adds the other spelling of every sslip name it's given.
+with_both_sslip_spellings() {
+    local n ip=() out=()
+    for n in "$@"; do
+        out+=("$n")
+        if [[ $n =~ ^([0-9]+)[.-]([0-9]+)[.-]([0-9]+)[.-]([0-9]+)\.sslip\.io$ ]]; then
+            ip=("${BASH_REMATCH[@]:1:4}")
+            out+=("${ip[0]}-${ip[1]}-${ip[2]}-${ip[3]}.sslip.io" "${ip[0]}.${ip[1]}.${ip[2]}.${ip[3]}.sslip.io")
         fi
-        DOMAIN="${public_ip//./-}.sslip.io"   # 3.120.45.6 -> 3-120-45-6.sslip.io
+    done
+    printf '%s\n' "${out[@]}" | awk '!seen[$0]++' | xargs
+}
+
+# 8a. Which names? Keep the ones this server already uses, if any.
+if [ -n "${DOMAIN:-}" ]; then
+    SERVER_NAMES=$(with_both_sslip_spellings "$DOMAIN")
+elif [ -f "$SITE" ]; then
+    SERVER_NAMES=$(server_names_of "$SITE")
+elif [ -f "$OLD_SITE" ]; then
+    # shellcheck disable=SC2046  # split the names on purpose
+    SERVER_NAMES=$(with_both_sslip_spellings $(server_names_of "$OLD_SITE"))
+else
+    # Ask the instance metadata service (IMDSv2: get a token first, then use it).
+    # 169.254.169.254 is only reachable from inside the instance.
+    token=$(curl -sf -X PUT "http://169.254.169.254/latest/api/token" \
+        -H "X-aws-ec2-metadata-token-ttl-seconds: 60" || true)
+    public_ip=$(curl -sf -H "X-aws-ec2-metadata-token: $token" \
+        "http://169.254.169.254/latest/meta-data/public-ipv4" || true)
+    if [ -z "$public_ip" ]; then
+        echo "Couldn't read the public IP. Run again with DOMAIN=... in front of bash."
+        exit 1
     fi
+    # 3.120.45.6 -> 3-120-45-6.sslip.io and 3.120.45.6.sslip.io
+    SERVER_NAMES=$(with_both_sslip_spellings "${public_ip//./-}.sslip.io")
 fi
+DOMAIN=${SERVER_NAMES%% *}   # the first name, for messages and URLs
 
 # 8b. The shared site (created by whichever API is set up first).
 if [ -f "$SITE" ]; then
     # Certbot adds the HTTPS part to this file, so never overwrite it.
-    echo "Shared site exists for $(server_name_of "$SITE") (not touched)."
+    echo "Shared site exists for: $SERVER_NAMES (not touched)."
 else
-    sed "s/__DOMAIN__/$DOMAIN/g" "$APP_DIR/deploy/ec2/nginx-apis.conf" > "$SITE"
-    echo "Created the shared site for $DOMAIN."
+    sed "s/__DOMAIN__/$SERVER_NAMES/g" "$APP_DIR/deploy/ec2/nginx-apis.conf" > "$SITE"
+    echo "Created the shared site for: $SERVER_NAMES"
 fi
 ln -sf "$SITE" /etc/nginx/sites-enabled/apis
 
@@ -224,7 +244,11 @@ systemctl reload nginx                        # pick up the changes
 # 8e. HTTPS. A certificate that the old site used is still on disk, but the
 #     new shared site doesn't use it yet: put it back in (no new certificate,
 #     no questions; certbot reuses the account you made the first time).
-DOMAIN=$(server_name_of "$SITE")
+#     The certificate may be under either sslip spelling, so look for each.
+SERVER_NAMES=$(server_names_of "$SITE")
+for name in $SERVER_NAMES; do
+    [ -d "/etc/letsencrypt/live/$name" ] && { DOMAIN=$name; break; }
+done
 if [ -d "/etc/letsencrypt/live/$DOMAIN" ] && ! grep -q ssl_certificate "$SITE"; then
     if certbot --nginx -d "$DOMAIN" --reinstall --redirect --non-interactive; then
         echo "HTTPS is back on for $DOMAIN."
